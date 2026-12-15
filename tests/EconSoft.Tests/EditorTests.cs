@@ -94,3 +94,75 @@ public class EditorTests
         Assert.All(p.Sheets, s => Assert.False(s.IsHandDrawn));
     }
 }
+
+public class ProjectFileTests
+{
+    [Fact]
+    public void Sample_project_survives_save_and_open()
+    {
+        var p = SampleProjects.Parameter2024();
+        var s = p.AddSheet(SheetType.WiringDiagram, "Hand");
+        s.Manual = true;
+        var cr = p.PlaceDevice(s, PartCatalog.All().First(e => e.Part.PartNo == "RELAY-24VDC-1C").Part, "CR", new Pt(100, 200));
+        p.DrawWire(s, new Endpoint(cr.Tag, "A1"), new Endpoint(cr.Tag, "14"));
+        p.Sheets[0].MoveLabel("tag:PS1", 3, -2);
+        p.Sheets[1].TitleBlockSide = TitleBlockSide.Left;
+
+        var path = Path.Combine(Path.GetTempPath(), $"econ-{Guid.NewGuid():N}.econ");
+        EconSoft.Interop.ProjectFile.Save(p, path);
+        var q = EconSoft.Interop.ProjectFile.Open(path);
+
+        Assert.Equal(p.Sheets.Count, q.Sheets.Count);
+        Assert.Equal(p.Devices.Count, q.Devices.Count);
+        Assert.Equal(p.Wires.Count, q.Wires.Count);
+        Assert.Equal(p.Cables.Count, q.Cables.Count);
+        Assert.Equal(p.Enclosure.Ducts.Count, q.Enclosure.Ducts.Count);
+        Assert.Equal(p.Enclosure.Handle, q.Enclosure.Handle);
+        Assert.Equal(p.Strip("TB2").MarkingOf(3, 1), q.Strip("TB2").MarkingOf(3, 1));
+        Assert.Equal((3.0, -2.0), q.Sheets[0].LabelOffsets["tag:PS1"]);
+        Assert.Equal(TitleBlockSide.Left, q.Sheets[1].TitleBlockSide);
+        Assert.True(q.Sheets[^1].Manual);
+        Assert.Equal(new Pt(100, 200), q.Sheets[^1].Symbols[cr.Tag]);
+        Assert.Equal(ProjectLists.Material(p).Count, ProjectLists.Material(q).Count);
+        Assert.Equal(ProjectLists.WireList(p).Select(w => w.UsedOn), ProjectLists.WireList(q).Select(w => w.UsedOn));
+        // Every sheet still draws the same.
+        for (int i = 0; i < p.Sheets.Count; i++)
+            Assert.Equal(SheetBuilder.Build(p, p.Sheets[i]).Items.Count, SheetBuilder.Build(q, q.Sheets[i]).Items.Count);
+    }
+}
+
+public class DxfImportTests
+{
+    [Fact]
+    public void Dxf_outline_becomes_a_real_size_part_on_the_panel_layout()
+    {
+        // A 45 x 90 mm device front with a round indicator, offset away from 0,0 like a maker drawing.
+        var doc = new ACadSharp.CadDocument();
+        doc.Entities.Add(new ACadSharp.Entities.LwPolyline(new CSMath.IVector[]
+            { new CSMath.XY(100, 50), new CSMath.XY(145, 50), new CSMath.XY(145, 140), new CSMath.XY(100, 140) }) { IsClosed = true });
+        doc.Entities.Add(new ACadSharp.Entities.Line { StartPoint = new(100, 120, 0), EndPoint = new(145, 120, 0) });
+        doc.Entities.Add(new ACadSharp.Entities.Circle { Center = new(122.5, 80, 0), Radius = 8 });
+        var path = Path.Combine(Path.GetTempPath(), $"DEV-{Guid.NewGuid():N}.dxf");
+        ACadSharp.IO.DxfWriter.Write(path, doc, false, null, null);
+
+        var part = EconSoft.Interop.DxfPartImporter.Import(path, "MY-DEVICE");
+        Assert.Equal(45, part.Width, 1);
+        Assert.Equal(90, part.Height, 1);
+        Assert.True(part.Outline.Count >= 5 + 36);
+        Assert.All(part.Outline, s => Assert.True(s.X1 >= -0.01 && s.Y1 >= -0.01 && s.X2 <= 45.01 && s.Y2 <= 90.01));
+
+        var p = SampleProjects.Parameter2024();
+        p.AddPart(part);
+        var dev = p.AddDevice("U1", "MY-DEVICE");
+        dev.X = 300; dev.Y = 380;
+        var sheet = p.Sheets.First(s => s.Type == SheetType.PanelLayout);
+        var d = SheetBuilder.Build(p, sheet);
+        var g = PanelLayoutSheet.Locate(d, p);
+        Assert.Equal("U1", PanelLayoutSheet.ItemAt(p, g, new Pt(g.PlateX + 320 * g.K, g.PlateY + 420 * g.K)));
+        Assert.Contains(ProjectLists.Material(p), m => m.PartNo == "MY-DEVICE");
+        var (loc, x, y) = PanelLayoutSheet.ToPanel(p, g, new Pt(g.PlateX + 100 * g.K, g.PlateY + 200 * g.K));
+        Assert.Equal(DeviceLocation.Backplate, loc);
+        Assert.Equal(100, x, 3);
+        Assert.Equal(200, y, 3);
+    }
+}

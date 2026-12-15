@@ -132,6 +132,7 @@ public sealed class Project
     {
         if (!Parts.Any(p => p.PartNo == part.PartNo)) AddPart(part);
         var device = AddDevice(NextTag(tagPrefix), part.PartNo, location);
+        device.OnLayout = false;
         sheet.Symbols[device.Tag] = at;
         if (!sheet.DeviceTags.Contains(device.Tag)) sheet.DeviceTags.Add(device.Tag);
         return device;

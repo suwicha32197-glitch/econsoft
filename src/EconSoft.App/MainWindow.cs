@@ -30,7 +30,10 @@ public sealed class MainWindow : Window
     static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#2F6FB3"));
     static readonly FontFamily Mono = new("Consolas, Menlo, DejaVu Sans Mono, monospace");
 
-    readonly Project _project;
+    Project _project;
+    string? _filePath;
+    readonly TextBlock _titleText = new() { Foreground = Brushes.White, Margin = new Thickness(12, 6), FontWeight = FontWeight.SemiBold };
+    PanelLayoutSheet.Placement? _panel;
     readonly TreeView _tree = new() { Background = Brushes.White };
     readonly Image _canvasImage = new() { Stretch = Stretch.None };
     readonly ScrollViewer _canvas = new()
@@ -64,6 +67,7 @@ public sealed class MainWindow : Window
     enum Tool { Select, Place, Wire }
     Tool _tool = Tool.Select;
     CatalogEntry? _placing;
+    string? _placingExisting;
     string? _wireStart;
     string? _selected;
     bool _movingSymbol;
@@ -148,7 +152,8 @@ public sealed class MainWindow : Window
         tabs.ItemsSource = new[]
         {
             RibbonTab("Home",
-                Group("Project", Cmd("Sample", Icons.Folder, () => { }, "The sample project is loaded at start (open/save comes in step 4)", false)),
+                Group("Project", Cmd("New", Icons.Add, NewProject, "Start an empty project"), Cmd("Open", Icons.Folder, OpenProject, "Open a .econ project"),
+                    Cmd("Save", Icons.Save, () => SaveProject(false), "Save the project (.econ)"), Cmd("Save as", Icons.Save, () => SaveProject(true))),
                 Group("Export", Cmd("PDF", Icons.Pdf, ExportPdf), Cmd("DXF", Icons.Cad, ExportDxf), Cmd("Excel", Icons.Table, ExportExcel)),
                 Group("View", Cmd("Fit", Icons.Fit, FitToWindow), Cmd("Zoom in", Icons.ZoomIn, () => SetZoom(_zoom * 1.25)),
                     Cmd("Zoom out", Icons.ZoomOut, () => SetZoom(_zoom / 1.25)))),
@@ -158,7 +163,8 @@ public sealed class MainWindow : Window
                 Group("Components", Cmd("Device", Icons.Device, () => _leftTabs.SelectedIndex = 1, "Pick a part in the Library, then click on the sheet"),
                     ToolCmd(Tool.Wire, "Wire", Icons.Wire, "Click a pin, then another pin (W)"),
                     Cmd("Cable", Icons.Cable, () => { }, "Cable drawing comes next", false)),
-                Group("Sheet", Cmd("New drawing", Icons.Add, AddHandDrawnSheet, "Add an empty hand-drawn wiring sheet"))),
+                Group("Sheet", Cmd("New drawing", Icons.Add, AddHandDrawnSheet, "Add an empty hand-drawn wiring sheet")),
+                Group("Import", Cmd("DXF part", Icons.Cad, ImportDxfPart, "Make a part from a maker's DXF outline; it appears in the Library"))),
             RibbonTab("Sheet",
                 Group("Sheets", Labeled("New sheet type", _newSheetType), Cmd("Add", Icons.Add, AddSheet), Cmd("Delete", Icons.Delete, DeleteSheet),
                     Cmd("Up", Icons.Up, () => MoveSheet(-1)), Cmd("Down", Icons.Down, () => MoveSheet(+1))),
@@ -169,11 +175,8 @@ public sealed class MainWindow : Window
                     Cmd("Summary", Icons.Table, () => _lists.SelectedIndex = 2), Cmd("Cables", Icons.Cable, () => _lists.SelectedIndex = 3),
                     Cmd("Where used", Icons.Search, () => _lists.SelectedIndex = 4))),
         };
-        var title = new TextBlock
-        {
-            Text = $"EconSoft   |   {_project.Name}   |   {_project.TitleBlock.Customer}",
-            Foreground = Brushes.White, Margin = new Thickness(12, 6), FontWeight = FontWeight.SemiBold,
-        };
+        var title = _titleText;
+        UpdateTitle();
         var stack = new StackPanel();
         stack.Children.Add(new Border { Background = RibbonBar, Child = title });
         stack.Children.Add(new Border { Child = tabs, BorderBrush = PanelHeader, BorderThickness = new Thickness(0, 0, 0, 1) });
@@ -348,6 +351,19 @@ public sealed class MainWindow : Window
         Field("Size W x H x D", Value($"{part.Width:0.#} x {part.Height:0.#} x {part.Depth:0.#} mm"));
         Field("Location", Value(location));
         if (part.Pins.Count > 0) Field("Pins", Value(string.Join("  ", part.Pins.Select(p => p.Name))));
+        if (_project.Devices.FirstOrDefault(d => d.Tag == tag) is { OnLayout: false, Location: not DeviceLocation.Field } unplaced)
+        {
+            var place = new Button { Content = "Place on panel layout", HorizontalAlignment = HorizontalAlignment.Stretch };
+            place.Click += (_, _) =>
+            {
+                if (_project.Sheets.FirstOrDefault(x => x.Type == SheetType.PanelLayout) is not { } pl) return;
+                ShowSheet(pl);
+                _placingExisting = unplaced.Tag;
+                _statusMsg.Text = $"Click on the door or backplate to place {unplaced.Tag} ({part.Width:0.#} x {part.Height:0.#} mm)";
+            };
+            Hint("Not on the panel layout yet.");
+            _props.Children.Add(place);
+        }
         Heading("Used on");
         foreach (var u in ProjectLists.WhereUsed(_project, tag))
         {
@@ -446,6 +462,10 @@ public sealed class MainWindow : Window
         _drawing = SheetBuilder.Build(_project, _sheet);
         _layout = _sheet.IsHandDrawn ? ManualSheet.Layout(_project, _sheet) : null;
         if (_layout is not null) AddEditorOverlay(_drawing, _layout);
+        _panel = _sheet.Type == SheetType.PanelLayout ? PanelLayoutSheet.Locate(_drawing, _project) : null;
+        if (_panel is not null && _selected is not null)
+            foreach (var f in PanelLayoutSheet.Footprints(_project, _panel).Where(f => f.Tag == _selected))
+                _drawing.Rect(f.X1 - 1, f.Y1 - 1, f.X2 + 1, f.Y2 + 1, Layers.CrossRef, 0.35);
         float px = (float)_zoom;
         var info = new SKImageInfo(Math.Max(1, (int)(_drawing.Width * px)), Math.Max(1, (int)(_drawing.Height * px)));
         using var surface = SKSurface.Create(info);
@@ -499,6 +519,7 @@ public sealed class MainWindow : Window
             if (_drawing is null) return;
             _dragStart = e.GetPosition(_canvasImage);
             var at = ToSheet(_dragStart);
+            if (_panel is not null && (_tool == Tool.Place || _placingExisting is not null)) { PlaceOnPanel(at); return; }
             if (_layout is not null && _sheet is not null && _tool != Tool.Select)
             {
                 if (_tool == Tool.Place) PlaceAt(at);
@@ -516,6 +537,18 @@ public sealed class MainWindow : Window
                     var dev = _project.Device(_selected);
                     ShowDeviceProps(dev.Tag, dev.Part, dev.Location.ToString(), dev.Label);
                     _statusMsg.Text = $"Selected {_selected}: drag to move, Del to delete";
+                }
+                else if (_sheet is not null) ShowSheetProps(_sheet);
+                Redraw();
+            }
+            else if (_panel is not null)
+            {
+                _selected = PanelLayoutSheet.ItemAt(_project, _panel, at);
+                _movingSymbol = _selected is not null;
+                if (_selected is not null)
+                {
+                    ShowTagProps(_selected);
+                    _statusMsg.Text = $"Selected {_selected}: drag to move at real size (5 mm steps)";
                 }
                 else if (_sheet is not null) ShowSheetProps(_sheet);
                 Redraw();
@@ -550,6 +583,17 @@ public sealed class MainWindow : Window
                 _movingSymbol = false;
                 var to = e.GetPosition(_canvasImage);
                 double dx = Snap((to.X - _dragStart.X) / _zoom), dy = Snap(-(to.Y - _dragStart.Y) / _zoom);
+                if (_panel is not null)
+                {
+                    // Real millimetres on the panel, snapped to 5 mm.
+                    double rx = Snap((to.X - _dragStart.X) / _zoom / _panel.K, 5), ry = Snap(-(to.Y - _dragStart.Y) / _zoom / _panel.K, 5);
+                    if (rx == 0 && ry == 0) return;
+                    if (_project.Devices.FirstOrDefault(d => d.Tag == _selected) is { } dev) { dev.X += rx; dev.Y += ry; }
+                    else if (_project.TerminalStrips.FirstOrDefault(t => t.Tag == _selected) is { } tb) { tb.X += rx; tb.Y += ry; }
+                    _statusMsg.Text = $"Moved {_selected} by {rx:0}, {ry:0} mm on the panel";
+                    AfterEdit();
+                    return;
+                }
                 if (dx != 0 || dy != 0)
                 {
                     _sheet.Symbols[_selected] = _sheet.Symbols[_selected].Offset(dx, dy);
@@ -596,16 +640,17 @@ public sealed class MainWindow : Window
     void SetTool(Tool tool)
     {
         _tool = tool;
+        _placingExisting = null;
         _wireStart = null;
         if (tool != Tool.Place) _placing = null;
         foreach (var (t, b) in _toolButtons) b.Background = t == tool ? PanelHeader : Brushes.Transparent;
         _statusMsg.Text = tool switch
         {
             Tool.Wire => "Wire: click the first pin",
-            Tool.Place => $"Place {_placing?.Part.PartNo}: click on the sheet (Esc to stop)",
+            Tool.Place => $"Place {_placing?.Part.PartNo}: click on the sheet; on the panel layout it goes on the door or backplate at real size (Esc to stop)",
             _ => "Select",
         };
-        if (_sheet is not null && !_sheet.IsHandDrawn && tool != Tool.Select)
+        if (_sheet is not null && !_sheet.IsHandDrawn && tool != Tool.Select && !(_sheet.Type == SheetType.PanelLayout && tool == Tool.Place))
             _statusMsg.Text += "   (this sheet is generated; use Insert > New drawing or a Free drawing sheet)";
         Redraw();
     }
@@ -648,6 +693,15 @@ public sealed class MainWindow : Window
 
     void DeleteSelected()
     {
+        if (_panel is not null && _selected is not null && _project.Devices.Any(d => d.Tag == _selected))
+        {
+            string t = _selected;
+            _project.RemoveDevice(t);
+            _selected = null;
+            _statusMsg.Text = $"Deleted {t} from the project (all sheets and lists)";
+            AfterEdit();
+            return;
+        }
         if (_selected is null || _sheet is null || !_sheet.Symbols.ContainsKey(_selected)) return;
         string tag = _selected;
         _project.RemoveSymbol(_sheet, tag);
@@ -655,6 +709,130 @@ public sealed class MainWindow : Window
         _statusMsg.Text = $"Deleted {tag} and its wires on this sheet";
         ShowSheetProps(_sheet);
         AfterEdit();
+    }
+
+    void ShowTagProps(string tag)
+    {
+        if (_project.Devices.FirstOrDefault(d => d.Tag == tag) is { } dev)
+            ShowDeviceProps(dev.Tag, dev.Part, $"{dev.Location}, X {dev.X:0} Y {dev.Y:0} mm", dev.Label);
+        else if (_project.TerminalStrips.FirstOrDefault(t => t.Tag == tag) is { } t)
+            ShowDeviceProps(t.Tag, t.Part, $"Backplate, {t.Count} terminals, X {t.X:0} Y {t.Y:0} mm", null);
+    }
+
+    void PlaceOnPanel(Pt at)
+    {
+        if (_panel is null) return;
+        if (_placingExisting is { } existing && _project.Devices.FirstOrDefault(d => d.Tag == existing) is { } ex)
+        {
+            var (l, ex1, ey1) = PanelLayoutSheet.ToPanel(_project, _panel, at);
+            double eh = ex.Part.Round ? ex.Part.Width : ex.Part.Height;
+            ex.Location = l;
+            ex.X = Snap(ex1 - ex.Part.Width / 2, 5);
+            ex.Y = Snap(ey1 - eh / 2, 5);
+            ex.OnLayout = true;
+            _placingExisting = null;
+            _selected = ex.Tag;
+            SetTool(Tool.Select);
+            ShowTagProps(ex.Tag);
+            _statusMsg.Text = $"Placed {ex.Tag} on the {l.ToString().ToLower()} at X {ex.X:0} Y {ex.Y:0} mm";
+            AfterEdit();
+            return;
+        }
+        if (_placing is null) return;
+        var part = _project.Parts.FirstOrDefault(p => p.PartNo == _placing.Part.PartNo) ?? _project.AddPart(_placing.Part);
+        var (loc, x, y) = PanelLayoutSheet.ToPanel(_project, _panel, at);
+        double h = part.Round ? part.Width : part.Height;
+        var dev = _project.AddDevice(_project.NextTag(_placing.TagPrefix), part.PartNo, loc);
+        dev.X = Snap(x - part.Width / 2, 5);
+        dev.Y = Snap(y - h / 2, 5);
+        _selected = dev.Tag;
+        ShowTagProps(dev.Tag);
+        _statusMsg.Text = $"Placed {dev.Tag} ({part.PartNo}, {part.Width:0.#} x {h:0.#} mm) on the {loc.ToString().ToLower()} at X {dev.X:0} Y {dev.Y:0} mm";
+        AfterEdit();
+    }
+
+    void UpdateTitle()
+    {
+        _titleText.Text = $"EconSoft   |   {_project.Name}   |   {_project.TitleBlock.Customer}" + (_filePath is null ? "" : $"   |   {Path.GetFileName(_filePath)}");
+        Title = $"EconSoft - {_project.Name}";
+    }
+
+    void LoadProject(Project p, string? path)
+    {
+        _project = p;
+        _filePath = path;
+        _selected = null;
+        _sheet = null;
+        SetTool(Tool.Select);
+        UpdateTitle();
+        BuildTree();
+        BuildLibrary();
+        RefreshLists();
+        ShowSheet(_project.Sheets.Count > 0 ? _project.Sheets[0] : _project.AddSheet(SheetType.FreeDrawing, "Sheet 1"));
+        FitToWindow();
+    }
+
+    void NewProject()
+    {
+        var p = new Project { Name = "New project" };
+        p.AddSheet(SheetType.PanelLayout, "Panel Layout");
+        p.AddSheet(SheetType.WiringDiagram, "Wiring").Manual = true;
+        p.AddSheet(SheetType.ComponentList, "Component List");
+        p.AddSheet(SheetType.WireList, "Wire List");
+        LoadProject(p, null);
+        _statusMsg.Text = "New project: add parts from the Library to the panel layout or the wiring sheet";
+    }
+
+    static readonly FilePickerFileType EconType = new("EconSoft project") { Patterns = ["*.econ"] };
+
+    async void OpenProject()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Open project", FileTypeFilter = [EconType] });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
+        try { LoadProject(ProjectFile.Open(path), path); _statusMsg.Text = $"Opened {path}"; }
+        catch (Exception ex) { _statusMsg.Text = $"Could not open: {ex.Message}"; }
+    }
+
+    async void SaveProject(bool saveAs)
+    {
+        if (_filePath is null || saveAs)
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save project", SuggestedFileName = _project.Name + ProjectFile.Extension, DefaultExtension = "econ", FileTypeChoices = [EconType],
+            });
+            if (file?.TryGetLocalPath() is not { } path) return;
+            _filePath = path;
+        }
+        ProjectFile.Save(_project, _filePath);
+        UpdateTitle();
+        _statusMsg.Text = $"Saved {_filePath}";
+    }
+
+    async void ImportDxfPart()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import part outline from DXF", AllowMultiple = true,
+            FileTypeFilter = [new FilePickerFileType("DXF drawing") { Patterns = ["*.dxf"] }],
+        });
+        foreach (var f in files)
+            if (f.TryGetLocalPath() is { } path) ImportDxfPart(path);
+    }
+
+    public Part? ImportDxfPart(string path)
+    {
+        try
+        {
+            var part = DxfPartImporter.Import(path);
+            if (_project.Parts.Any(p => p.PartNo == part.PartNo)) { _statusMsg.Text = $"Part {part.PartNo} is already in the project"; return null; }
+            _project.AddPart(part);
+            BuildLibrary();
+            _leftTabs.SelectedIndex = 1;
+            _statusMsg.Text = $"Imported {part.PartNo}: {part.Width:0.#} x {part.Height:0.#} mm, {part.Outline.Count} segments. Pick it in the Library to place it.";
+            return part;
+        }
+        catch (Exception ex) { _statusMsg.Text = $"Could not import {Path.GetFileName(path)}: {ex.Message}"; return null; }
     }
 
     void AfterEdit()
@@ -863,6 +1041,45 @@ public sealed class MainWindow : Window
         SetZoom(3.3);
         _canvas.Offset = new Vector(150, 60);
         await shot("editor-5-zoomed");
+
+        // DXF import: a demo 7-inch operator panel outline (not a real catalog drawing), placed on the door at real size.
+        var dxf = Path.Combine(dir, "DEMO-HMI-7IN.dxf");
+        var doc = new ACadSharp.CadDocument();
+        void L(double x1, double y1, double x2, double y2) =>
+            doc.Entities.Add(new ACadSharp.Entities.Line { StartPoint = new(x1 + 1000, y1 + 500, 0), EndPoint = new(x2 + 1000, y2 + 500, 0) });
+        void R(double x1, double y1, double x2, double y2) { L(x1, y1, x2, y1); L(x2, y1, x2, y2); L(x2, y2, x1, y2); L(x1, y2, x1, y1); }
+        R(0, 0, 200, 146); R(14, 14, 168, 120); R(176, 20, 192, 36); R(176, 44, 192, 60);
+        doc.Entities.Add(new ACadSharp.Entities.Circle { Center = new(1184, 620, 0), Radius = 5 });
+        ACadSharp.IO.DxfWriter.Write(dxf, doc, false, null, null);
+        var hmi = ImportDxfPart(dxf)!;
+        await shot("editor-6-dxf-imported-to-library");
+        ShowSheet(_project.Sheets.First(x => x.Type == SheetType.PanelLayout));
+        FitToWindow();
+        StartPlacing(new CatalogEntry("Imported", "DXF", hmi, "HMI"));
+        var g = _panel!;
+        PlaceOnPanel(new Pt(g.DoorX + 290 * g.K, g.BaseY + 290 * g.K));
+        SetTool(Tool.Select);
+        ShowTagProps(_selected!);
+        _statusMsg.Text = $"Placed {_selected} ({hmi.PartNo}, {hmi.Width:0} x {hmi.Height:0} mm) on the door at real size";
+        _lists.SelectedIndex = 0;
+        Redraw();
+        await shot("editor-7-dxf-part-on-panel-door");
+        if (_project.Devices.FirstOrDefault(x => x.Tag == "CP1") is { } cp1)
+        {
+            _selected = "CP1";
+            cp1.X -= 20;
+            ShowTagProps("CP1");
+            _statusMsg.Text = "Moved CP1 by -20, 0 mm on the panel";
+            AfterEdit();
+            SetZoom(4.5);
+            _canvas.Offset = new Vector(900, 100);
+            await shot("editor-8-move-device-on-panel");
+        }
+        var econ = Path.Combine(dir, "2024-Parameter-edited.econ");
+        ProjectFile.Save(_project, econ);
+        LoadProject(ProjectFile.Open(econ), econ);
+        _statusMsg.Text = $"Saved and reopened {Path.GetFileName(econ)}";
+        await shot("editor-9-saved-and-reopened");
     }
 }
 
@@ -886,5 +1103,6 @@ static class Icons
     public const string Down = "M12,4 L12,20 M6,14 L12,20 L18,14";
     public const string Reset = "M4,12 A8,8 0 1 0 7,6 M4,3 L4,9 L10,9";
     public const string Pointer = "M5,3 L5,19 L9,15 L12,21 L15,20 L12,14 L18,14 Z";
+    public const string Save = "M4,3 L17,3 L21,7 L21,21 L4,21 Z M8,3 L8,8 L15,8 L15,3 M8,21 L8,14 L17,14 L17,21";
     public const string Search = "M10,3 A7,7 0 1 1 9.99,3 Z M15,15 L21,21";
 }

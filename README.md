@@ -77,8 +77,14 @@ Set `AVALONIA_TELEMETRY_OPTOUT=1` to stop Avalonia's build telemetry.
 - Cable lengths in the sample are placeholders; wire lengths are estimated from the panel layout
   (horizontal + vertical distance + 0.3 m allowance) until real lengths are entered.
 - Terminal assignments follow the sample's pattern but are not a copy of every marking.
-- Sheets are generated, not yet editable by hand (step 4: editor).
+- Editor (step 4, first slice): hand-drawn sheets (Insert > New drawing, or any new Free drawing / Wiring /
+  High-level / Cabling sheet) take devices from the Library and wires drawn pin to pin; symbols move with wires
+  following and delete with Del. On the Panel Layout, devices and terminal strips move at real size (5 mm steps)
+  and Library or DXF parts can be placed on the door or backplate. Generated sample sheets stay generated.
+- Not yet: cable drawing, undo/redo, adding pins to imported DXF parts, editing terminal markings.
 - Long lists do not yet continue onto a second sheet.
 - Cross-references give the sheet number; grid cell (e.g. /5.C3) comes with the editor.
 - Only the IEC look is drawn; ANSI/JIC and JIS symbol sets come with the symbol library.
-- Project save/open (.econ SQLite file) and DXF import come next.
+- Projects save and open as `.econ` files (format 1: JSON). The SQLite container can replace it behind `ProjectFile`.
+- DXF import (Insert > DXF part) reads lines, polylines, arcs, circles, ellipses and blocks, and makes a part at true
+  size from the drawing extents ($INSUNITS respected; unitless = mm). Text and dimensions are skipped.

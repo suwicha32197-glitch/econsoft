@@ -38,6 +38,8 @@ public sealed class Device(string tag, Part part, DeviceLocation location)
     /// <summary>Position on the backplate (mm, origin bottom-left of backplate).</summary>
     public double X { get; set; }
     public double Y { get; set; }
+    /// <summary>False while a device drawn on a schematic has not been given a place on the panel layout yet.</summary>
+    public bool OnLayout { get; set; } = true;
     /// <summary>Optional label overriding the part description on drawings.</summary>
     public string? Label { get; set; }
 }
