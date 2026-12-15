@@ -48,7 +48,7 @@ src/
   EconSoft.Sheets    sheet frame + title block, one generator per sheet type
   EconSoft.Interop   DXF (ACadSharp), PDF/PNG (SkiaSharp), Excel (ClosedXML)
   EconSoft.Cli       command-line export
-  EconSoft.App       Avalonia desktop app (sheet list, preview, lists, export)
+  EconSoft.App       Avalonia desktop app: CAD-style workspace (ribbon, project tree, zoom/pan canvas, properties, lists, export)
 tests/
   EconSoft.Tests     xUnit tests
 ```

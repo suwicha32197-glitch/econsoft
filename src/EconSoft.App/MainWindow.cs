@@ -1,0 +1,624 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+using EconSoft.Core.Drawing;
+using EconSoft.Core.Model;
+using EconSoft.Interop;
+using EconSoft.Sheets;
+using SkiaSharp;
+
+namespace EconSoft.App;
+
+/// <summary>
+/// CAD-style workspace: ribbon across the top, project tree on the left, drawing canvas with
+/// zoom and pan in the middle, properties on the right, lists panel below and a status bar.
+/// UI text is English for now; it moves to resource files when Thai is added.
+/// </summary>
+public sealed class MainWindow : Window
+{
+    static readonly IBrush Chrome = new SolidColorBrush(Color.Parse("#EEF1F5"));
+    static readonly IBrush RibbonBar = new SolidColorBrush(Color.Parse("#1E3A5F"));
+    static readonly IBrush PanelHeader = new SolidColorBrush(Color.Parse("#DDE3EA"));
+    static readonly IBrush CanvasBack = new SolidColorBrush(Color.Parse("#5B6470"));
+    static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#2F6FB3"));
+    static readonly FontFamily Mono = new("Consolas, Menlo, DejaVu Sans Mono, monospace");
+
+    readonly Project _project;
+    readonly TreeView _tree = new() { Background = Brushes.White };
+    readonly Image _canvasImage = new() { Stretch = Stretch.None };
+    readonly ScrollViewer _canvas = new()
+    {
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        Background = CanvasBack,
+    };
+    readonly StackPanel _props = new() { Spacing = 6, Margin = new Thickness(10) };
+    readonly TextBlock _statusSheet = new(), _statusCursor = new(), _statusZoom = new(), _statusMsg = new();
+    readonly TabControl _lists = new() { Height = 210 };
+    readonly TextBox _whereUsedInput = new() { PlaceholderText = "Tag, e.g. PS1", Width = 140 };
+    readonly TextBlock _whereUsedResult = new() { TextWrapping = TextWrapping.Wrap };
+    readonly ComboBox _sideBox = new() { ItemsSource = Enum.GetValues<TitleBlockSide>(), MinWidth = 100 };
+    readonly ComboBox _directionBox = new() { ItemsSource = new[] { "Normal", "Flipped" }, MinWidth = 100 };
+    readonly ComboBox _newSheetType = new() { ItemsSource = Enum.GetValues<SheetType>(), SelectedIndex = 0, MinWidth = 150 };
+
+    Sheet? _sheet;
+    SheetDrawing? _drawing;
+    double _zoom = 2.5;          // screen pixels per mm
+    TextP? _dragging;
+    Point _dragStart, _panStart;
+    Vector _panOffset;
+    bool _panning;
+
+    public MainWindow(Project project)
+    {
+        _project = project;
+        Title = $"EconSoft - {project.Name}";
+        Width = 1500;
+        Height = 950;
+        Background = Chrome;
+        FontSize = 13;
+
+        _sideBox.SelectedItem = project.TitleBlockSide;
+        _directionBox.SelectedIndex = (int)project.TitleTextDirection;
+        _sideBox.SelectionChanged += (_, _) => { if (_sideBox.SelectedItem is TitleBlockSide s) { _project.TitleBlockSide = s; Redraw(); } };
+        _directionBox.SelectionChanged += (_, _) => { _project.TitleTextDirection = (TitleTextDirection)Math.Max(0, _directionBox.SelectedIndex); Redraw(); };
+
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("260,4,*,4,290") };
+        var left = Panel("PROJECT", _tree);
+        var right = Panel("PROPERTIES", new ScrollViewer { Content = _props });
+        _canvas.Content = _canvasImage;
+        var centre = new DockPanel();
+        DockPanel.SetDock(_lists, Dock.Bottom);
+        centre.Children.Add(_lists);
+        centre.Children.Add(_canvas);
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(new GridSplitter(), 1);
+        Grid.SetColumn(centre, 2);
+        Grid.SetColumn(right, 4);
+        var split1 = new GridSplitter { Background = Chrome };
+        var split2 = new GridSplitter { Background = Chrome };
+        Grid.SetColumn(split1, 1);
+        Grid.SetColumn(split2, 3);
+        body.Children.Add(left);
+        body.Children.Add(split1);
+        body.Children.Add(centre);
+        body.Children.Add(split2);
+        body.Children.Add(right);
+
+        var root = new DockPanel();
+        var ribbon = BuildRibbon();
+        DockPanel.SetDock(ribbon, Dock.Top);
+        root.Children.Add(ribbon);
+        var status = BuildStatusBar();
+        DockPanel.SetDock(status, Dock.Bottom);
+        root.Children.Add(status);
+        root.Children.Add(body);
+        Content = root;
+
+        BuildLists();
+        BuildTree();
+        _tree.SelectionChanged += (_, _) => OnTreeSelection();
+        HookCanvas();
+        Opened += (_, _) => { ShowSheet(_project.Sheets[0]); FitToWindow(); };
+    }
+
+    // ---------------------------------------------------------------- ribbon
+
+    Control BuildRibbon()
+    {
+        var tabs = new TabControl { Background = Brushes.White, Padding = new Thickness(0) };
+        tabs.ItemsSource = new[]
+        {
+            RibbonTab("Home",
+                Group("Project", Cmd("Sample", Icons.Folder, () => { }, "The sample project is loaded at start (open/save comes in step 4)", false)),
+                Group("Export", Cmd("PDF", Icons.Pdf, ExportPdf), Cmd("DXF", Icons.Cad, ExportDxf), Cmd("Excel", Icons.Table, ExportExcel)),
+                Group("View", Cmd("Fit", Icons.Fit, FitToWindow), Cmd("Zoom in", Icons.ZoomIn, () => SetZoom(_zoom * 1.25)),
+                    Cmd("Zoom out", Icons.ZoomOut, () => SetZoom(_zoom / 1.25)))),
+            RibbonTab("Insert",
+                Group("Components", Cmd("Device", Icons.Device, () => { }, "Placing devices by hand comes with the editor (step 4)", false),
+                    Cmd("Terminal", Icons.Terminal, () => { }, "Comes with the editor (step 4)", false),
+                    Cmd("Wire", Icons.Wire, () => { }, "Comes with the editor (step 4)", false),
+                    Cmd("Cable", Icons.Cable, () => { }, "Comes with the editor (step 4)", false)),
+                Group("Import", Cmd("DXF part", Icons.Cad, () => { }, "DXF import comes in step 4", false))),
+            RibbonTab("Sheet",
+                Group("Sheets", Labeled("New sheet type", _newSheetType), Cmd("Add", Icons.Add, AddSheet), Cmd("Delete", Icons.Delete, DeleteSheet),
+                    Cmd("Up", Icons.Up, () => MoveSheet(-1)), Cmd("Down", Icons.Down, () => MoveSheet(+1))),
+                Group("Title block", Labeled("Position", _sideBox), Labeled("Text direction", _directionBox)),
+                Group("Labels", Cmd("Reset", Icons.Reset, ResetLabels, "Put dragged labels back where the generator placed them"))),
+            RibbonTab("Lists",
+                Group("Show", Cmd("Material", Icons.Table, () => _lists.SelectedIndex = 0), Cmd("Wires", Icons.Wire, () => _lists.SelectedIndex = 1),
+                    Cmd("Summary", Icons.Table, () => _lists.SelectedIndex = 2), Cmd("Cables", Icons.Cable, () => _lists.SelectedIndex = 3),
+                    Cmd("Where used", Icons.Search, () => _lists.SelectedIndex = 4))),
+        };
+        var title = new TextBlock
+        {
+            Text = $"EconSoft   |   {_project.Name}   |   {_project.TitleBlock.Customer}",
+            Foreground = Brushes.White, Margin = new Thickness(12, 6), FontWeight = FontWeight.SemiBold,
+        };
+        var stack = new StackPanel();
+        stack.Children.Add(new Border { Background = RibbonBar, Child = title });
+        stack.Children.Add(new Border { Child = tabs, BorderBrush = PanelHeader, BorderThickness = new Thickness(0, 0, 0, 1) });
+        return stack;
+    }
+
+    static TabItem RibbonTab(string header, params Control[] groups)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(6, 2), Height = 86 };
+        foreach (var g in groups) row.Children.Add(g);
+        return new TabItem { Header = header, FontSize = 14, Content = row };
+    }
+
+    static Control Group(string caption, params Control[] items)
+    {
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        foreach (var i in items) buttons.Children.Add(i);
+        var dock = new DockPanel { Margin = new Thickness(4, 0) };
+        var cap = new TextBlock { Text = caption, FontSize = 11, Foreground = Brushes.DimGray, HorizontalAlignment = HorizontalAlignment.Center };
+        DockPanel.SetDock(cap, Dock.Bottom);
+        dock.Children.Add(cap);
+        dock.Children.Add(buttons);
+        return new Border { Child = dock, BorderBrush = PanelHeader, BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(0, 0, 6, 0) };
+    }
+
+    static Control Cmd(string text, string icon, Action action, string? tip = null, bool enabled = true)
+    {
+        var content = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center };
+        content.Children.Add(new PathIcon { Data = Geometry.Parse(icon), Width = 24, Height = 24, Foreground = enabled ? Accent : Brushes.Gray });
+        content.Children.Add(new TextBlock { Text = text, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center });
+        var b = new Button
+        {
+            Content = content, Background = Brushes.Transparent, MinWidth = 58, Padding = new Thickness(4),
+            IsEnabled = enabled, VerticalAlignment = VerticalAlignment.Top,
+        };
+        if (tip is not null) ToolTip.SetTip(b, tip);
+        ToolTip.SetShowOnDisabled(b, true);
+        b.Click += (_, _) => action();
+        return b;
+    }
+
+    static Control Labeled(string label, Control c)
+    {
+        var s = new StackPanel { Spacing = 2, Margin = new Thickness(4, 4), VerticalAlignment = VerticalAlignment.Top };
+        s.Children.Add(new TextBlock { Text = label, FontSize = 11, Foreground = Brushes.DimGray });
+        s.Children.Add(c);
+        return s;
+    }
+
+    static Control Panel(string header, Control content)
+    {
+        var dock = new DockPanel { Background = Brushes.White };
+        var h = new Border
+        {
+            Background = PanelHeader, Padding = new Thickness(10, 5),
+            Child = new TextBlock { Text = header, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brushes.DimGray },
+        };
+        DockPanel.SetDock(h, Dock.Top);
+        dock.Children.Add(h);
+        dock.Children.Add(content);
+        return dock;
+    }
+
+    Control BuildStatusBar()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24, Margin = new Thickness(10, 3) };
+        foreach (var t in new[] { _statusSheet, _statusCursor, _statusZoom, _statusMsg })
+        {
+            t.Foreground = Brushes.White;
+            t.FontSize = 12;
+            row.Children.Add(t);
+        }
+        return new Border { Background = RibbonBar, Child = row };
+    }
+
+    // ---------------------------------------------------------------- tree and properties
+
+    void BuildTree()
+    {
+        var sheets = Node($"Sheets ({_project.Sheets.Count})", null, true);
+        foreach (var s in _project.Sheets)
+            sheets.Items.Add(Node($"{_project.SheetNumber(s),2}  {s.Title}", s));
+
+        var devices = Node($"Devices ({_project.Devices.Count})", null, false);
+        foreach (var loc in Enum.GetValues<DeviceLocation>())
+        {
+            var group = Node(loc.ToString(), null, false);
+            foreach (var d in _project.Devices.Where(d => d.Location == loc).OrderBy(d => d.Tag, TagComparer.Instance))
+                group.Items.Add(Node($"{d.Tag}   {d.Part.PartNo}", d));
+            devices.Items.Add(group);
+        }
+        var strips = Node($"Terminal strips ({_project.TerminalStrips.Count})", null, false);
+        foreach (var t in _project.TerminalStrips) strips.Items.Add(Node($"{t.Tag}   {t.Part.PartNo} x {t.Count}", t));
+        var cables = Node($"Cables ({_project.Cables.Count})", null, false);
+        foreach (var c in _project.Cables) cables.Items.Add(Node($"{c.Tag}   {c.Type}", c));
+
+        var root = Node(_project.Name, null, true);
+        root.FontWeight = FontWeight.SemiBold;
+        foreach (var n in new[] { sheets, devices, strips, cables }) root.Items.Add(n);
+        _tree.ItemsSource = null;
+        _tree.Items.Clear();
+        _tree.Items.Add(root);
+    }
+
+    static TreeViewItem Node(string text, object? tag, bool expanded = false) =>
+        new() { Header = text, Tag = tag, IsExpanded = expanded, FontWeight = FontWeight.Normal };
+
+    void OnTreeSelection()
+    {
+        switch ((_tree.SelectedItem as TreeViewItem)?.Tag)
+        {
+            case Sheet s: ShowSheet(s); break;
+            case Device d: ShowDeviceProps(d.Tag, d.Part, d.Location.ToString(), d.Label); break;
+            case TerminalStrip t: ShowDeviceProps(t.Tag, t.Part, $"Backplate, {t.Count} terminals{(t.TwoLevel ? ", two-level" : "")}", null); break;
+            case Cable c: ShowCableProps(c); break;
+        }
+    }
+
+    void ShowSheetProps(Sheet s)
+    {
+        _props.Children.Clear();
+        Heading("Sheet");
+        var title = new TextBox { Text = s.Title };
+        title.LostFocus += (_, _) => { if (title.Text is { Length: > 0 } t && t != s.Title) { s.Title = t; BuildTree(); Redraw(); } };
+        Field("Title", title);
+        Field("Number", Value($"{_project.SheetNumber(s)} of {_project.Sheets.Count}"));
+        Field("Type", Value(s.Type.ToString()));
+        var size = new ComboBox { ItemsSource = Enum.GetValues<SheetSize>(), SelectedItem = s.Size, HorizontalAlignment = HorizontalAlignment.Stretch };
+        size.SelectionChanged += (_, _) => { if (size.SelectedItem is SheetSize z && z != s.Size) { s.Size = z; Redraw(); FitToWindow(); } };
+        Field("Paper", size);
+        var side = new ComboBox
+        {
+            ItemsSource = new[] { "Project default" }.Concat(Enum.GetNames<TitleBlockSide>()).ToList(),
+            SelectedIndex = s.TitleBlockSide is { } v ? (int)v + 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        side.SelectionChanged += (_, _) => { s.TitleBlockSide = side.SelectedIndex <= 0 ? null : (TitleBlockSide)(side.SelectedIndex - 1); Redraw(); };
+        Field("Title block", side);
+        var dir = new ComboBox
+        {
+            ItemsSource = new[] { "Project default", "Normal", "Flipped" },
+            SelectedIndex = s.TitleTextDirection is { } t ? (int)t + 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        dir.SelectionChanged += (_, _) => { s.TitleTextDirection = dir.SelectedIndex <= 0 ? null : (TitleTextDirection)(dir.SelectedIndex - 1); Redraw(); };
+        Field("Title text", dir);
+        var rev = new TextBox { Text = s.Revision };
+        rev.LostFocus += (_, _) => { s.Revision = rev.Text ?? ""; Redraw(); };
+        Field("Revision", rev);
+        if (s.DeviceTags.Count > 0) Field("Devices", Value(string.Join(", ", s.DeviceTags)));
+        Field("Moved labels", Value(s.LabelOffsets.Count.ToString()));
+        Hint("Drag any label on the canvas to move it. Mouse wheel zooms, middle or right button pans.");
+    }
+
+    void ShowDeviceProps(string tag, Part part, string location, string? label)
+    {
+        _props.Children.Clear();
+        Heading(tag);
+        Field("Maker", Value(part.Brand));
+        Field("Part no.", Value(part.PartNo));
+        Field("Description", Value(label ?? part.Description));
+        Field("Size W x H x D", Value($"{part.Width:0.#} x {part.Height:0.#} x {part.Depth:0.#} mm"));
+        Field("Location", Value(location));
+        if (part.Pins.Count > 0) Field("Pins", Value(string.Join("  ", part.Pins.Select(p => p.Name))));
+        Heading("Used on");
+        foreach (var u in ProjectLists.WhereUsed(_project, tag))
+        {
+            var sheet = _project.Sheets[u.SheetNumber - 1];
+            var b = new Button { Content = $"{u.SheetNumber}  {u.SheetTitle}", HorizontalAlignment = HorizontalAlignment.Stretch };
+            b.Click += (_, _) => ShowSheet(sheet);
+            _props.Children.Add(b);
+        }
+    }
+
+    void ShowCableProps(Cable c)
+    {
+        _props.Children.Clear();
+        Heading(c.Tag);
+        Field("Type", Value(c.Type));
+        Field("Cores x size", Value(string.IsNullOrEmpty(c.CoreSize) ? $"{c.Cores}C" : $"{c.Cores}C x {c.CoreSize}"));
+        Field("Shield", Value(c.Shielded ? "Yes" : "No"));
+        Field("From / to", Value($"{c.FromDevice}  ->  {c.ToDevice}"));
+        Field("Length", Value(c.LengthM > 0 ? $"{c.LengthM:0.#} m" : "not entered"));
+        var cores = _project.Wires.Where(w => w.Cable == c.Tag).Select(w => $"{w.Number} ({w.Colour})").ToList();
+        if (cores.Count > 0) Field("Conductors", Value(string.Join(", ", cores)));
+    }
+
+    void Heading(string text) => _props.Children.Add(new TextBlock
+    {
+        Text = text, FontWeight = FontWeight.SemiBold, FontSize = 15, Foreground = Accent, Margin = new Thickness(0, 6, 0, 2),
+    });
+
+    void Field(string label, Control c)
+    {
+        _props.Children.Add(new TextBlock { Text = label, FontSize = 11, Foreground = Brushes.DimGray });
+        _props.Children.Add(c);
+    }
+
+    void Hint(string text) => _props.Children.Add(new TextBlock
+    {
+        Text = text, FontSize = 11, Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0),
+    });
+
+    static TextBlock Value(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
+
+    // ---------------------------------------------------------------- lists
+
+    void BuildLists()
+    {
+        _lists.ItemsSource = new[]
+        {
+            new TabItem { Header = "Material list", FontSize = 13, Content = ListView(ProjectLists.Material(_project)
+                .Select(m => $"{m.Item,3}  {m.Tags,-16} {m.Brand,-10} {m.PartNo,-16} {m.Description,-44} {m.Quantity,6:0.##} {m.Unit}")) },
+            new TabItem { Header = "Wire list", FontSize = 13, Content = ListView(ProjectLists.WireList(_project)
+                .Select(w => $"{w.Number,-10} {w.From,-14} -> {w.To,-14} {w.Size,-10} {w.Colour,-7} sheet {w.UsedOn}")) },
+            new TabItem { Header = "Material summary", FontSize = 13, Content = ListView(ProjectSummaries.MaterialSummary(_project)
+                .Select(m => $"{m.Category,-15} {m.PartNo,-22} {m.Description,-46} {m.Quantity,7:0.##} {m.Unit,-4} {m.Note}")) },
+            new TabItem { Header = "Cable summary", FontSize = 13, Content = ListView(ProjectSummaries.CableList(_project)
+                .Select(c => $"{c.Tag,-8} {c.Type,-24} {c.Spec,-14} {(c.Shielded ? "shielded" : ""),-9} {c.From,-6} -> {c.To,-6} {c.LengthM,5:0.#} m")) },
+            new TabItem { Header = "Where used", FontSize = 13, Content = WhereUsedPanel() },
+        };
+    }
+
+    static ListBox ListView(IEnumerable<string> rows) => new() { ItemsSource = rows.ToList(), FontFamily = Mono, FontSize = 12 };
+
+    Control WhereUsedPanel()
+    {
+        var go = new Button { Content = "Find" };
+        go.Click += (_, _) => FindWhereUsed();
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        row.Children.Add(_whereUsedInput);
+        row.Children.Add(go);
+        var panel = new StackPanel { Margin = new Thickness(8), Spacing = 8 };
+        panel.Children.Add(row);
+        panel.Children.Add(_whereUsedResult);
+        return panel;
+    }
+
+    void FindWhereUsed()
+    {
+        var tag = _whereUsedInput.Text?.Trim() ?? "";
+        var hits = ProjectLists.WhereUsed(_project, tag);
+        _whereUsedResult.Text = hits.Count == 0
+            ? $"'{tag}' is not used on any sheet."
+            : string.Join("\n", hits.Select(h => $"Sheet {h.SheetNumber}: {h.SheetTitle} ({h.Type})"));
+    }
+
+    // ---------------------------------------------------------------- canvas
+
+    void ShowSheet(Sheet s)
+    {
+        _sheet = s;
+        ShowSheetProps(s);
+        Redraw();
+    }
+
+    void Redraw()
+    {
+        if (_sheet is null) return;
+        _drawing = SheetBuilder.Build(_project, _sheet);
+        float px = (float)_zoom;
+        var info = new SKImageInfo(Math.Max(1, (int)(_drawing.Width * px)), Math.Max(1, (int)(_drawing.Height * px)));
+        using var surface = SKSurface.Create(info);
+        surface.Canvas.Clear(SKColors.White);
+        SkiaRenderer.Render(surface.Canvas, _drawing, px, colour: true);
+        using var image = surface.Snapshot();
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        using var stream = data.AsStream();
+        _canvasImage.Source = new Bitmap(stream);
+        _canvasImage.Width = info.Width;
+        _canvasImage.Height = info.Height;
+        _canvasImage.Margin = new Thickness(24);
+        _statusSheet.Text = $"Sheet {_project.SheetNumber(_sheet)}/{_project.Sheets.Count}: {_sheet.Title}  ({_sheet.Type}, {_sheet.Size})";
+        _statusZoom.Text = $"Zoom {_zoom / 2.5 * 100:0}%";
+    }
+
+    void SetZoom(double z)
+    {
+        _zoom = Math.Clamp(z, 0.5, 12);
+        Redraw();
+    }
+
+    void FitToWindow()
+    {
+        if (_drawing is null) return;
+        var vp = _canvas.Bounds.Size;
+        if (vp.Width < 50 || vp.Height < 50) return;
+        SetZoom(Math.Min((vp.Width - 60) / _drawing.Width, (vp.Height - 60) / _drawing.Height));
+    }
+
+    Pt ToSheet(Point p) => new(p.X / _zoom, (_drawing?.Height ?? 0) - p.Y / _zoom);
+
+    void HookCanvas()
+    {
+        _canvas.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            SetZoom(_zoom * (e.Delta.Y > 0 ? 1.15 : 1 / 1.15));
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+
+        _canvas.PointerPressed += (_, e) =>
+        {
+            var props = e.GetCurrentPoint(_canvas).Properties;
+            if (props.IsMiddleButtonPressed || props.IsRightButtonPressed)
+            {
+                _panning = true;
+                _panStart = e.GetPosition(_canvas);
+                _panOffset = _canvas.Offset;
+                return;
+            }
+            if (_drawing is null) return;
+            _dragStart = e.GetPosition(_canvasImage);
+            _dragging = _drawing.FindLabel(ToSheet(_dragStart));
+            if (_dragging is not null) _statusMsg.Text = $"Moving label '{_dragging.Value}'";
+        };
+        _canvas.PointerMoved += (_, e) =>
+        {
+            if (_panning)
+            {
+                var d = e.GetPosition(_canvas) - _panStart;
+                _canvas.Offset = new Vector(_panOffset.X - d.X, _panOffset.Y - d.Y);
+                return;
+            }
+            if (_drawing is null) return;
+            var p = ToSheet(e.GetPosition(_canvasImage));
+            if (p.X >= 0 && p.Y >= 0 && p.X <= _drawing.Width && p.Y <= _drawing.Height)
+                _statusCursor.Text = $"X {p.X,6:0.0}  Y {p.Y,6:0.0} mm   grid {SheetFrame.GridRef(_drawing, p)}";
+            if (_dragging is null)
+                _canvasImage.Cursor = new Cursor(_drawing.FindLabel(p) is null ? StandardCursorType.Cross : StandardCursorType.SizeAll);
+        };
+        _canvas.PointerReleased += (_, e) =>
+        {
+            if (_panning) { _panning = false; return; }
+            if (_dragging?.Key is not { } key || _sheet is null) { _dragging = null; return; }
+            var end = e.GetPosition(_canvasImage);
+            _sheet.MoveLabel(key, (end.X - _dragStart.X) / _zoom, -(end.Y - _dragStart.Y) / _zoom);
+            _statusMsg.Text = $"Moved label '{_dragging.Value}'";
+            _dragging = null;
+            ShowSheet(_sheet);
+        };
+    }
+
+    // ---------------------------------------------------------------- commands
+
+    void AddSheet()
+    {
+        if (_newSheetType.SelectedItem is not SheetType type) return;
+        var s = _project.AddSheet(type, $"New {type}");
+        BuildTree();
+        ShowSheet(s);
+        _statusMsg.Text = $"Added sheet {_project.SheetNumber(s)}";
+    }
+
+    void DeleteSheet()
+    {
+        if (_sheet is null || _project.Sheets.Count <= 1) return;
+        int i = _project.Sheets.IndexOf(_sheet);
+        _project.Sheets.Remove(_sheet);
+        BuildTree();
+        ShowSheet(_project.Sheets[Math.Min(i, _project.Sheets.Count - 1)]);
+        _statusMsg.Text = "Sheet deleted; numbers updated";
+    }
+
+    void MoveSheet(int by)
+    {
+        if (_sheet is null) return;
+        int i = _project.Sheets.IndexOf(_sheet), j = i + by;
+        if (j < 0 || j >= _project.Sheets.Count) return;
+        _project.Sheets.RemoveAt(i);
+        _project.Sheets.Insert(j, _sheet);
+        BuildTree();
+        ShowSheet(_sheet);
+    }
+
+    void ResetLabels()
+    {
+        if (_sheet is null) return;
+        _sheet.LabelOffsets.Clear();
+        ShowSheet(_sheet);
+    }
+
+    async Task<string?> PickFolder()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose export folder" });
+        return folders.Count == 0 ? null : folders[0].TryGetLocalPath();
+    }
+
+    async void ExportPdf()
+    {
+        if (await PickFolder() is not { } dir) return;
+        var path = Path.Combine(dir, $"{_project.Name}.pdf");
+        PdfExporter.Export(SheetBuilder.BuildAll(_project), path, _project.Name);
+        _statusMsg.Text = $"Saved {path}";
+    }
+
+    async void ExportDxf()
+    {
+        if (await PickFolder() is not { } dir) return;
+        var sheets = SheetBuilder.BuildAll(_project);
+        for (int i = 0; i < sheets.Count; i++)
+            DxfExporter.Export(sheets[i], Path.Combine(dir, $"{i + 1:00}-{sheets[i].Title}.dxf"));
+        _statusMsg.Text = $"Saved {sheets.Count} DXF files to {dir}";
+    }
+
+    async void ExportExcel()
+    {
+        if (await PickFolder() is not { } dir) return;
+        var path = Path.Combine(dir, $"{_project.Name}-lists.xlsx");
+        ExcelExporter.Export(_project, path);
+        _statusMsg.Text = $"Saved {path}";
+    }
+
+    // ---------------------------------------------------------------- screenshots
+
+    /// <summary>Saves a PNG of the whole window for each sheet, the list tabs and the title block options.</summary>
+    public async Task CaptureAll(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        async Task Shot(string name)
+        {
+            await Task.Delay(500);
+            var size = new PixelSize((int)Bounds.Width, (int)Bounds.Height);
+            using var rtb = new RenderTargetBitmap(size);
+            rtb.Render(this);
+            rtb.Save(Path.Combine(dir, name + ".png"));
+        }
+
+        await Task.Delay(300);
+        _lists.SelectedIndex = 0;
+        for (int i = 0; i < _project.Sheets.Count; i++)
+        {
+            ShowSheet(_project.Sheets[i]);
+            FitToWindow();
+            await Shot($"{i + 1:00}-{string.Concat(_project.Sheets[i].Title.Select(c => char.IsLetterOrDigit(c) ? c : '-'))}");
+        }
+        ShowSheet(_project.Sheets[2]);
+        FitToWindow();
+        string[] tabs = ["list-material", "list-wire", "list-material-summary", "list-cable-summary", "list-where-used"];
+        for (int t = 0; t < tabs.Length; t++)
+        {
+            _lists.SelectedIndex = t;
+            if (t == 4) { _whereUsedInput.Text = "PS1"; FindWhereUsed(); }
+            await Shot(tabs[t]);
+        }
+        _lists.SelectedIndex = 0;
+        ShowDeviceProps("PS1", _project.Device("PS1").Part, "Backplate", null);
+        await Shot("properties-device-PS1");
+        ShowCableProps(_project.Cables.Single(c => c.Tag == "W1"));
+        await Shot("properties-cable-W1");
+        ShowSheet(_project.Sheets[0]);
+        _sideBox.SelectedItem = TitleBlockSide.Left;
+        FitToWindow();
+        await Shot("title-block-left");
+        _directionBox.SelectedIndex = 1;
+        await Shot("title-block-left-flipped");
+        _sideBox.SelectedItem = TitleBlockSide.Bottom;
+        _directionBox.SelectedIndex = 0;
+        SetZoom(6);
+        _canvas.Offset = new Vector(900, 650);
+        await Shot("zoomed-in");
+    }
+}
+
+/// <summary>Simple original line icons (24 x 24 path data) for the ribbon.</summary>
+static class Icons
+{
+    public const string Folder = "M2,6 L9,6 L11,8 L22,8 L22,20 L2,20 Z";
+    public const string Pdf = "M5,2 L15,2 L20,7 L20,22 L5,22 Z M15,2 L15,7 L20,7 M8,12 L17,12 M8,15 L17,15 M8,18 L14,18";
+    public const string Cad = "M3,21 L21,3 M3,3 L3,21 L21,21 M7,17 L7,13 M11,17 L11,9 M15,17 L15,6";
+    public const string Table = "M3,4 L21,4 L21,20 L3,20 Z M3,9 L21,9 M3,14 L21,14 M9,4 L9,20 M15,4 L15,20";
+    public const string Fit = "M3,9 L3,3 L9,3 M15,3 L21,3 L21,9 M21,15 L21,21 L15,21 M9,21 L3,21 L3,15 M8,8 L16,8 L16,16 L8,16 Z";
+    public const string ZoomIn = "M10,3 A7,7 0 1 1 9.99,3 Z M15,15 L21,21 M7,10 L13,10 M10,7 L10,13";
+    public const string ZoomOut = "M10,3 A7,7 0 1 1 9.99,3 Z M15,15 L21,21 M7,10 L13,10";
+    public const string Device = "M5,4 L19,4 L19,20 L5,20 Z M2,8 L5,8 M2,16 L5,16 M19,8 L22,8 M19,16 L22,16 M9,9 L15,9 M9,13 L15,13";
+    public const string Terminal = "M3,6 L7,6 L7,18 L3,18 Z M10,6 L14,6 L14,18 L10,18 Z M17,6 L21,6 L21,18 L17,18 Z M5,9 L5,10 M12,9 L12,10 M19,9 L19,10";
+    public const string Wire = "M2,18 L8,18 L8,6 L16,6 L16,18 L22,18";
+    public const string Cable = "M2,8 L22,8 M2,12 L22,12 M2,16 L22,16 M9,12 A3,6 0 1 1 9,11.9 Z";
+    public const string Add = "M5,3 L15,3 L20,8 L20,21 L5,21 Z M12,9 L12,17 M8,13 L16,13";
+    public const string Delete = "M5,3 L15,3 L20,8 L20,21 L5,21 Z M9,10 L16,17 M16,10 L9,17";
+    public const string Up = "M12,4 L12,20 M6,10 L12,4 L18,10";
+    public const string Down = "M12,4 L12,20 M6,14 L12,20 L18,14";
+    public const string Reset = "M4,12 A8,8 0 1 0 7,6 M4,3 L4,9 L10,9";
+    public const string Search = "M10,3 A7,7 0 1 1 9.99,3 Z M15,15 L21,21";
+}
