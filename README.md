@@ -18,7 +18,8 @@ project data and generates the drawing set from it:
 | 3 | Wiring Power | Wiring diagram |
 | 4 | Wiring Output | Wiring diagram (CJ1W-OC211) |
 | 5-6 | Wiring Analog 01/02 | Wiring diagram (CJ1W-AD081-V1, AD041-V1) |
-| 7-8 | DeviceNet / External Connection | Cabling diagram |
+| 7 | DeviceNet Connection | Cabling diagram |
+| 8 | External Connection | Field wiring: panel terminals to field devices through LiY-CY cables |
 | 9 | System Overview | High-level wiring diagram |
 | 10 | Component List | Material list sheet |
 | 11 | Wire List | Wire list with "drawn on sheet" cross-references |
@@ -61,7 +62,8 @@ Set `AVALONIA_TELEMETRY_OPTOUT=1` to stop Avalonia's build telemetry.
 
 ## Known prototype limits
 
-- Part sizes and the non-Omron part numbers marked `(confirm)` are placeholders.
+- Omron CJ unit widths come from datasheets; other part sizes and panel positions were measured from
+  the original Panel Layout sheet. Part numbers marked `(confirm)` are placeholders.
 - Cable lengths in the sample are placeholders; wire lengths are estimated from the panel layout
   (horizontal + vertical distance + 0.3 m allowance) until real lengths are entered.
 - Terminal assignments follow the sample's pattern but are not a copy of every marking.

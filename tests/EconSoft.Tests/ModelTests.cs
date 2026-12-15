@@ -15,6 +15,8 @@ public class ModelTests
         Assert.Equal("AI1, AI2, AI3", lines.Single(l => l.PartNo == "CJ1W-AD081-V1").Tags);
         Assert.Equal(38, lines.Single(l => l.PartNo == "TERM-2L-2.5").Quantity);
         Assert.Contains(lines, l => l.PartNo == "DIN-35" && l.Unit == "m");
+        // Duct length is measured from the ducts on the panel layout: 2 x 540 + 3 x 360 mm.
+        Assert.Equal(2.2, lines.Single(l => l.PartNo == "DUCT-40x60").Quantity);
     }
 
     [Fact]
@@ -82,6 +84,33 @@ public class ModelTests
 public class SummaryTests
 {
     [Fact]
+    public void Panel_parts_fit_inside_the_backplate_without_overlap()
+    {
+        var p = SampleProjects.Parameter2024();
+        var e = p.Enclosure;
+        var rects = p.Devices.Where(d => d.Location == DeviceLocation.Backplate)
+            .Select(d => (d.Tag, X1: d.X, Y1: d.Y, X2: d.X + d.Part.Width, Y2: d.Y + d.Part.Height))
+            .Concat(p.TerminalStrips.Select(t => (t.Tag, X1: t.X, Y1: t.Y, X2: t.X + t.Count * t.Part.Width, Y2: t.Y + t.Part.Height)))
+            .ToList();
+
+        foreach (var r in rects)
+            Assert.True(r.X1 >= 0 && r.Y1 >= 0 && r.X2 <= e.BackplateWidth && r.Y2 <= e.BackplateHeight, $"{r.Tag} is off the backplate");
+        foreach (var a in rects)
+            foreach (var b in rects.Where(b => string.CompareOrdinal(a.Tag, b.Tag) < 0))
+                Assert.False(a.X1 < b.X2 - 0.01 && b.X1 < a.X2 - 0.01 && a.Y1 < b.Y2 - 0.01 && b.Y1 < a.Y2 - 0.01, $"{a.Tag} overlaps {b.Tag}");
+    }
+
+    [Fact]
+    public void External_sheet_uses_cable_conductors()
+    {
+        var p = SampleProjects.Parameter2024();
+        var w1 = p.Wires.Where(w => w.Cable == "W1").ToList();
+        Assert.Equal(2, w1.Count);
+        Assert.Equal(["Pink", "Blue"], w1.Select(w => w.Colour));
+        Assert.Contains(p.Sheets, s => s.Title == "External Connection" && s.Type == SheetType.WiringDiagram);
+    }
+
+    [Fact]
     public void Material_summary_has_devices_wire_and_cable_totals()
     {
         var p = SampleProjects.Parameter2024();
@@ -92,7 +121,7 @@ public class SummaryTests
         Assert.Equal("m", signal.Unit);
         Assert.StartsWith("56 wires", signal.Note);
         Assert.True(signal.Quantity > 56 * ProjectSummaries.WireAllowanceM);
-        Assert.Equal(45, lines.Single(l => l.Category == "Cable" && l.PartNo == "Instrument cable").Quantity);
+        Assert.Equal(45, lines.Single(l => l.Category == "Cable" && l.PartNo == "LiY-CY").Quantity);
     }
 
     [Fact]

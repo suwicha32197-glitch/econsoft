@@ -103,9 +103,9 @@ public sealed class Project
         foreach (var sheet in Sheets) sheet.DeviceTags.Remove(tag);
     }
 
-    public Wire AddWire(string number, Endpoint from, Endpoint to, string size = "0.75 mm²", string colour = "")
+    public Wire AddWire(string number, Endpoint from, Endpoint to, string size = "0.75 mm²", string colour = "", string cable = "")
     {
-        var wire = new Wire(number, from, to, size, colour);
+        var wire = new Wire(number, from, to, size, colour, 0, cable);
         Wires.Add(wire);
         return wire;
     }
@@ -129,4 +129,16 @@ public sealed class Enclosure
     public double BackplateWidth { get; set; } = 440;
     public double BackplateHeight { get; set; } = 540;
     public string PartNo { get; set; } = "";
+    /// <summary>Wiring ducts on the backplate, mm from the backplate bottom-left.</summary>
+    public List<Duct> Ducts { get; } = [];
+    /// <summary>Door handle outline on the front view (mm from enclosure bottom-left), drawn but not listed as material.</summary>
+    public (double X, double Y, double W, double H)? Handle { get; set; }
+    public string DuctPartNo { get; set; } = "DUCT-40x60";
+    public string DuctDescription { get; set; } = "Wiring duct 40 x 60";
+}
+
+public sealed record Duct(double X, double Y, double W, double H)
+{
+    /// <summary>Duct length is its long side, in metres.</summary>
+    public double LengthM => Math.Max(W, H) / 1000;
 }

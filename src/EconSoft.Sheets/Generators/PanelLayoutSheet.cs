@@ -38,7 +38,12 @@ public static class PanelLayoutSheet
         d.Dim(new(dx, baseY + e.Height * k), new(dx + e.Width * k, baseY + e.Height * k), 5, $"{e.Width:0}");
         d.Dim(new(dx, baseY), new(dx, baseY + e.Height * k), -5, $"{e.Height:0}");
         foreach (var dev in project.Devices.Where(v => v.Location == DeviceLocation.Door))
-            DrawFootprint(d, dev.Tag, dx + dev.X * k, baseY + dev.Y * k, dev.Part.Width * k, dev.Part.Height * k);
+            DrawDevice(d, dev, dx + dev.X * k, baseY + dev.Y * k, k);
+        if (e.Handle is { } hd)
+        {
+            d.Rect(dx + hd.X * k, baseY + hd.Y * k, dx + (hd.X + hd.W) * k, baseY + (hd.Y + hd.H) * k, Layers.Outline, 0.35);
+            d.Circle(dx + (hd.X + hd.W / 2) * k, baseY + (hd.Y + hd.H * 0.55) * k, hd.W * 0.25 * k, Layers.Outline, 0.25);
+        }
 
         // Backplate view inside the enclosure outline.
         double bx = dx + e.Width * k + gap;
@@ -52,8 +57,13 @@ public static class PanelLayoutSheet
         d.Dim(new(px + e.BackplateWidth * k, py), new(px + e.BackplateWidth * k, py + e.BackplateHeight * k),
             (bx + e.Width * k - (px + e.BackplateWidth * k)) + 5, $"{e.BackplateHeight:0}");
 
+        foreach (var duct in e.Ducts)
+        {
+            double ax = px + duct.X * k, ay = py + duct.Y * k, bx2 = ax + duct.W * k, by2 = ay + duct.H * k;
+            d.Rect(ax, ay, bx2, by2, Layers.Outline, 0.18);
+        }
         foreach (var dev in project.Devices.Where(v => v.Location == DeviceLocation.Backplate))
-            DrawFootprint(d, dev.Tag, px + dev.X * k, py + dev.Y * k, dev.Part.Width * k, dev.Part.Height * k);
+            DrawDevice(d, dev, px + dev.X * k, py + dev.Y * k, k);
         foreach (var tb in project.TerminalStrips)
         {
             double w = tb.Count * tb.Part.Width * k;
@@ -67,6 +77,19 @@ public static class PanelLayoutSheet
         }
 
         d.Text(x2 - 2, y1 + 2, $"SCALE 1:{scale}  (dimensions in mm)", 2.5, HAlign.Right);
+    }
+
+    static void DrawDevice(SheetDrawing d, Device dev, double x, double y, double k)
+    {
+        double w = dev.Part.Width * k, h = dev.Part.Height * k;
+        if (dev.Part.Round)
+        {
+            d.Circle(x + w / 2, y + w / 2, w / 2, Layers.Symbols, 0.35);
+            d.Circle(x + w / 2, y + w / 2, w * 0.35, Layers.Symbols, 0.25);
+            d.Text(x + w / 2, y + w + 1, dev.Tag, 2.0, HAlign.Center);
+            return;
+        }
+        DrawFootprint(d, dev.Tag, x, y, w, h);
     }
 
     static void DrawFootprint(SheetDrawing d, string tag, double x, double y, double w, double h)

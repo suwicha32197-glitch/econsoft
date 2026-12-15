@@ -30,6 +30,11 @@ public static class ProjectLists
             .Concat(project.ManualMaterial.Select(m => ("", m.Brand, m.PartNo, m.Description, m.Quantity, m.Unit)))
             .ToList();
 
+        // Wiring duct length is measured from the ducts drawn on the panel layout.
+        var e = project.Enclosure;
+        if (e.Ducts.Count > 0)
+            lines.Add(("", "(confirm)", e.DuctPartNo, e.DuctDescription, Math.Ceiling(e.Ducts.Sum(d => d.LengthM) * 10) / 10, "m"));
+
         return lines.Select((l, i) => new MaterialLine(i + 1, l.Item1, l.Brand, l.PartNo, l.Description, l.Item5, l.Unit)).ToList();
     }
 

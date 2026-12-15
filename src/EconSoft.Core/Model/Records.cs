@@ -19,6 +19,8 @@ public sealed class Part
     public double Height { get; init; }
     public double Depth { get; init; }
     public string Unit { get; init; } = "pcs";
+    /// <summary>Round parts (pilot lamps, selector bezels, field lamps) are drawn as circles of diameter Width.</summary>
+    public bool Round { get; init; }
     public List<PinDef> Pins { get; init; } = [];
 }
 
@@ -58,8 +60,8 @@ public sealed record Endpoint(string Owner, string Point)
     public override string ToString() => $"{Owner}:{Point}";
 }
 
-/// <summary>A wire. LengthM = 0 means "estimate from the panel layout".</summary>
-public sealed record Wire(string Number, Endpoint From, Endpoint To, string Size, string Colour, double LengthM = 0);
+/// <summary>A wire. LengthM = 0 means "estimate from the panel layout". Cable = tag of the cable it runs in, if any.</summary>
+public sealed record Wire(string Number, Endpoint From, Endpoint To, string Size, string Colour, double LengthM = 0, string Cable = "");
 
 /// <summary>A cable with its spec. Length in metres (0 = not entered yet).</summary>
 public sealed record Cable(string Tag, string Type, int Cores, bool Shielded, string FromDevice, string ToDevice,

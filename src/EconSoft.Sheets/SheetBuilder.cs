@@ -14,6 +14,7 @@ public static class SheetBuilder
         {
             case SheetType.PanelLayout: PanelLayoutSheet.Draw(d, project); break;
             case SheetType.TerminalDiagram: TerminalSheet.Draw(d, project, sheet); break;
+            case SheetType.WiringDiagram when FieldWiringSheet.Applies(project, sheet): FieldWiringSheet.Draw(d, project, sheet); break;
             case SheetType.WiringDiagram: WiringSheet.Draw(d, project, sheet); break;
             case SheetType.HighLevelWiring: HighLevelSheet.Draw(d, project, sheet); break;
             case SheetType.CablingDiagram: CablingSheet.Draw(d, project, sheet); break;

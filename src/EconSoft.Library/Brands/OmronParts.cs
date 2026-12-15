@@ -19,7 +19,7 @@ public static class OmronParts
     public static Part Cj2Cpu() => new()
     {
         Brand = "Omron", PartNo = "CJ2M-CPU31", Description = "PLC CPU with built-in EtherNet/IP",
-        Width = 31, Height = 90, Depth = 75,
+        Width = 62, Height = 90, Depth = 75,
         Pins = [new("LAN", PinKind.Network)],
     };
 
@@ -59,8 +59,14 @@ public static class OmronParts
         Pins = [new("L", PinKind.Power, PinSide.Left), new("N", PinKind.Power, PinSide.Left), new("+V", PinKind.Power, PinSide.Right), new("-V", PinKind.Power, PinSide.Right)],
     };
 
+    public static Part EndCover() => new()
+    {
+        Brand = "Omron", PartNo = "CJ1W-TER01", Description = "CJ-series end cover",
+        Width = 14.7, Height = 90, Depth = 65,
+    };
+
     public static IEnumerable<Part> All() =>
-        [Cj1PowerSupply(), Cj2Cpu(), OutputCard16(), AnalogIn8(), AnalogIn4(), DeviceNetMaster(), PowerSupply24V120W()];
+        [Cj1PowerSupply(), Cj2Cpu(), OutputCard16(), AnalogIn8(), AnalogIn4(), DeviceNetMaster(), EndCover(), PowerSupply24V120W()];
 }
 
 /// <summary>Generic parts not tied to a PLC brand. Part numbers marked (confirm) are placeholders.</summary>
@@ -68,39 +74,45 @@ public static class GenericParts
 {
     public static Part CircuitProtector() => new()
     {
-        Brand = "(confirm)", PartNo = "CP-1P", Description = "Circuit protector",
-        Width = 18, Height = 80, Depth = 60,
+        Brand = "(confirm)", PartNo = "CP-2P", Description = "Circuit protector 2P",
+        Width = 38, Height = 75, Depth = 60,
         Pins = [new("1", PinKind.Power), new("3", PinKind.Power), new("2", PinKind.Power), new("4", PinKind.Power)],
     };
 
     public static Part NoiseFilter() => new()
     {
         Brand = "(confirm)", PartNo = "RHSN-2006", Description = "Noise filter",
-        Width = 60, Height = 100, Depth = 45,
+        Width = 53, Height = 100, Depth = 45,
         Pins = [new("1", PinKind.Power), new("2", PinKind.Power), new("3", PinKind.Power), new("4", PinKind.Power)],
     };
 
     public static Part SwitchHub() => new()
     {
         Brand = "(confirm)", PartNo = "HUB-5P", Description = "Switch hub 24V DC",
-        Width = 40, Height = 100, Depth = 70,
+        Width = 30, Height = 120, Depth = 70,
         Pins = [new("+", PinKind.Power, PinSide.Left), new("-", PinKind.Power, PinSide.Left), new("Port 1", PinKind.Network, PinSide.Right)],
     };
 
     public static Part Terminal() => new()
     {
-        Brand = "(confirm)", PartNo = "TERM-2.5", Description = "Terminal block 2.5 mm²",
-        Width = 5.2, Height = 45, Depth = 40,
+        Brand = "(confirm)", PartNo = "TERM-4", Description = "Terminal block 4 mm²",
+        Width = 12.3, Height = 40, Depth = 45,
     };
 
     public static Part Terminal2Level() => new()
     {
         Brand = "(confirm)", PartNo = "TERM-2L-2.5", Description = "Two-level terminal block 2.5 mm²",
-        Width = 5.2, Height = 60, Depth = 55,
+        Width = 8.1, Height = 60, Depth = 55,
     };
 
     public static Part FieldDevice(string partNo, string description, params string[] pins) =>
         FieldDevice(partNo, description, 0, 0, pins);
+
+    public static Part RoundDevice(string partNo, string description, double diameter, params string[] pins) => new()
+    {
+        Brand = "(confirm)", PartNo = partNo, Description = description, Width = diameter, Height = diameter, Round = true,
+        Pins = pins.Select(p => new PinDef(p, PinKind.Power)).ToList(),
+    };
 
     public static Part FieldDevice(string partNo, string description, double width, double height, params string[] pins) => new()
     {

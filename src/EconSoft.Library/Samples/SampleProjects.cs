@@ -17,7 +17,17 @@ public static class SampleProjects
         p.TitleBlock.DesignBy = "Suwicha";
         p.TitleBlock.LeftLogoText = "CODEV";
         p.TitleBlock.RightLogoText = "OMRON";
-        p.Enclosure = new Enclosure { Width = 500, Height = 600, BackplateWidth = 440, BackplateHeight = 540 };
+        // Sizes and positions below were measured from the original Panel Layout sheet (mm).
+        p.Enclosure = new Enclosure
+        {
+            Width = 500, Height = 600, BackplateWidth = 440, BackplateHeight = 540,
+            Handle = (65, 268, 37, 97),
+        };
+        p.Enclosure.Ducts.AddRange([
+            new Duct(0, 0, 40, 540), new Duct(400, 0, 40, 540),        // vertical ducts left and right
+            new Duct(40, 500, 360, 40), new Duct(40, 305, 360, 40),     // horizontal ducts
+            new Duct(40, 137, 360, 40),
+        ]);
 
         foreach (var part in OmronParts.All()) p.AddPart(part);
         p.AddPart(GenericParts.CircuitProtector());
@@ -26,41 +36,47 @@ public static class SampleProjects
         p.AddPart(GenericParts.Terminal());
         p.AddPart(GenericParts.Terminal2Level());
         p.AddPart(GenericParts.FieldDevice("RECT-DN", "Rectifier (DeviceNet slave)", "V+", "CAN L", "Shield", "CAN H", "V-"));
-        p.AddPart(GenericParts.FieldDevice("FM-4-20", "Flow meter 4-20 mA", "+", "-"));
-        p.AddPart(GenericParts.FieldDevice("LD-4-20", "Level display 4-20 mA", "+", "-"));
-        p.AddPart(GenericParts.FieldDevice("SW-PB", "Door selector switch", 30, 50, "1", "2"));
+        p.AddPart(GenericParts.FieldDevice("FM-4-20", "FLOW Meter", "+", "-"));
+        p.AddPart(GenericParts.FieldDevice("DP32", "Level Display DP32", "OUT+", "OUT-", "IN+", "IN-"));
+        p.AddPart(GenericParts.FieldDevice("PS-24V-FLD", "Supply", "+", "-"));
+        p.AddPart(GenericParts.RoundDevice("TX-LVL", "transmitter", 14, "1", "2"));
+        p.AddPart(GenericParts.RoundDevice("SW-22", "Door switch / indicator 22 mm (bezel 34)", 34, "1", "2"));
 
         // Top row on the backplate (mm from backplate bottom-left).
-        Place(p.AddDevice("CP1", "CP-1P"), 20, 400);
-        Place(p.AddDevice("PS1", "S8VK-G12024"), 150, 380);
-        Place(p.AddDevice("HUB1", "HUB-5P"), 240, 400);
-        Place(p.AddDevice("NF1", "RHSN-2006"), 340, 400);
-        // PLC rack.
-        double rx = 30;
-        Place(p.AddDevice("PLC-PS", "CJ1W-PA205R"), rx, 220); rx += 80;
-        Place(p.AddDevice("PLC", "CJ2M-CPU31"), rx, 220); rx += 31;
-        Place(p.AddDevice("OUT00", "CJ1W-OC211"), rx, 220); rx += 31;
-        Place(p.AddDevice("AI1", "CJ1W-AD081-V1"), rx, 220); rx += 31;
-        Place(p.AddDevice("AI2", "CJ1W-AD081-V1"), rx, 220); rx += 31;
-        Place(p.AddDevice("AI3", "CJ1W-AD081-V1"), rx, 220); rx += 31;
-        Place(p.AddDevice("AI4", "CJ1W-AD041-V1"), rx, 220); rx += 31;
-        Place(p.AddDevice("DN1", "CJ1W-DRM21"), rx, 220);
+        Place(p.AddDevice("CP1", "CP-2P"), 75, 387);
+        Place(p.AddDevice("PS1", "S8VK-G12024"), 196, 360);
+        Place(p.AddDevice("HUB1", "HUB-5P"), 263, 362);
+        Place(p.AddDevice("NF1", "RHSN-2006"), 323, 375);
+        // PLC rack: unit widths from the CJ-series datasheets.
+        double rx = 48, ry = 205;
+        foreach (var (tag, part) in new[]
+        {
+            ("PLC-PS", "CJ1W-PA205R"), ("PLC", "CJ2M-CPU31"), ("OUT00", "CJ1W-OC211"), ("AI1", "CJ1W-AD081-V1"),
+            ("AI2", "CJ1W-AD081-V1"), ("AI3", "CJ1W-AD081-V1"), ("AI4", "CJ1W-AD041-V1"), ("DN1", "CJ1W-DRM21"),
+            ("END1", "CJ1W-TER01"),
+        })
+        {
+            var dev = p.AddDevice(tag, part);
+            Place(dev, rx, ry);
+            rx += dev.Part.Width;
+        }
         p.Device("OUT00").Label = "PLC OUTPUT 00";
         for (int i = 1; i <= 4; i++) p.Device($"AI{i}").Label = $"PLC ANALOG IN 0{i}";
         // Door and field devices.
-        Place(p.AddDevice("SW1", "SW-PB", DeviceLocation.Door), 60, 300);
-        p.Device("SW1").Label = "Selector switch";
+        Place(p.AddDevice("SW1", "SW-22", DeviceLocation.Door), 227, 478);
         p.AddDevice("RECT1", "RECT-DN", DeviceLocation.Field);
         p.AddDevice("RECT2", "RECT-DN", DeviceLocation.Field);
         p.AddDevice("FM1", "FM-4-20", DeviceLocation.Field);
-        p.AddDevice("LD1", "LD-4-20", DeviceLocation.Field);
+        p.AddDevice("LD1", "DP32", DeviceLocation.Field);
+        p.AddDevice("SUP1", "PS-24V-FLD", DeviceLocation.Field);
+        p.AddDevice("LT1", "TX-LVL", DeviceLocation.Field);
 
         // Terminal strips.
-        var tb1 = p.AddTerminalStrip("TB1", "TERM-2.5", 3, twoLevel: false);
-        tb1.X = 20; tb1.Y = 40;
+        var tb1 = p.AddTerminalStrip("TB1", "TERM-4", 3, twoLevel: false);
+        tb1.X = 48; tb1.Y = 57;
         tb1.Mark(1, "L"); tb1.Mark(2, "N"); tb1.Mark(3, "E");
         var tb2 = p.AddTerminalStrip("TB2", "TERM-2L-2.5", 38, twoLevel: true);
-        tb2.X = 60; tb2.Y = 40;
+        tb2.X = 88; tb2.Y = 47;
 
         // Power wiring.
         p.AddWire("L", new("TB1", "1"), new("CP1", "1"), "1.25 mm²", "Black");
@@ -107,13 +123,22 @@ public static class SampleProjects
         // Cable sizes follow common practice; lengths are placeholders until site measurements exist.
         p.Cables.Add(new Cable("DN-C1", "DeviceNet thin cable", 5, true, "DN1", "RECT1", "0.2 mm²", 15));
         p.Cables.Add(new Cable("DN-C2", "DeviceNet thin cable", 5, true, "RECT1", "RECT2", "0.2 mm²", 10));
-        p.Cables.Add(new Cable("W1", "Instrument cable", 2, true, "TB2", "FM1", "1.25 mm²", 20));
-        p.Cables.Add(new Cable("W2", "Instrument cable", 2, true, "TB2", "LD1", "1.25 mm²", 25));
+        p.Cables.Add(new Cable("W1", "LiY-CY", 2, true, "TB2", "FM1", "0.75 mm²", 20));
+        p.Cables.Add(new Cable("W2", "LiY-CY", 2, true, "TB2", "LD1", "0.75 mm²", 25));
+
+        // External (field) wiring, sheet 8: conductors of W1/W2 from TB2 to the field devices,
+        // plus the local loop between the level display, its supply and the transmitter.
+        p.AddWire("AI4-1+", new("TB2", "33U"), new("FM1", "+"), "0.75 mm²", "Pink", "W1");
+        p.AddWire("AI4-1-", new("TB2", "33L"), new("FM1", "-"), "0.75 mm²", "Blue", "W1");
+        p.AddWire("AI4-2+", new("TB2", "34U"), new("LD1", "OUT+"), "0.75 mm²", "White", "W2");
+        p.AddWire("AI4-2-", new("TB2", "34L"), new("LD1", "OUT-"), "0.75 mm²", "Brown", "W2");
+        p.AddWire("F1", new("SUP1", "+"), new("LT1", "1"), "0.75 mm²");
+        p.AddWire("F2", new("LT1", "2"), new("LD1", "IN+"), "0.75 mm²");
+        p.AddWire("F3", new("LD1", "IN-"), new("SUP1", "-"), "0.75 mm²");
         p.Cables.Add(new Cable("LAN1", "LAN cable CAT5e", 8, false, "PLC", "HUB1", "24 AWG", 1));
 
         // Manual Material lines (no drawing symbol).
         p.ManualMaterial.Add(new ManualMaterialLine("(confirm)", "ENC-500x600", "Enclosure 500 x 600 with backplate 440 x 540", 1, "set"));
-        p.ManualMaterial.Add(new ManualMaterialLine("(confirm)", "DUCT-40x60", "Wiring duct 40 x 60", 3, "m"));
         p.ManualMaterial.Add(new ManualMaterialLine("(confirm)", "DIN-35", "DIN rail 35 mm", 2, "m"));
 
         // Drawing set: the eight sample sheets, plus the new list and overview sheet types.
@@ -124,7 +149,7 @@ public static class SampleProjects
         p.AddSheet(SheetType.WiringDiagram, "Wiring Analog 01").DeviceTags.AddRange(["AI1", "AI2"]);
         p.AddSheet(SheetType.WiringDiagram, "Wiring Analog 02").DeviceTags.AddRange(["AI3", "AI4"]);
         p.AddSheet(SheetType.CablingDiagram, "DeviceNet Connection").DeviceTags.AddRange(["DN1", "RECT1", "RECT2"]);
-        p.AddSheet(SheetType.CablingDiagram, "External Connection").DeviceTags.AddRange(["FM1", "LD1"]);
+        p.AddSheet(SheetType.WiringDiagram, "External Connection").DeviceTags.AddRange(["FM1", "LD1", "SUP1", "LT1"]);
         p.AddSheet(SheetType.HighLevelWiring, "System Overview");
         p.AddSheet(SheetType.ComponentList, "Component List");
         p.AddSheet(SheetType.WireList, "Wire List");
