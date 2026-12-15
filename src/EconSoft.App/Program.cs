@@ -30,7 +30,15 @@ public sealed class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new MainWindow(SampleProjects.Parameter2024());
+        {
+            var window = new MainWindow(SampleProjects.Parameter2024());
+            desktop.MainWindow = window;
+            // econsoft --screenshots <dir>: capture every sheet and tab, then exit (used for docs and review).
+            var args = desktop.Args ?? [];
+            int i = Array.IndexOf(args, "--screenshots");
+            if (i >= 0 && i + 1 < args.Length)
+                window.Opened += async (_, _) => { await window.CaptureAll(args[i + 1]); desktop.Shutdown(); };
+        }
         base.OnFrameworkInitializationCompleted();
     }
 }
@@ -44,6 +52,8 @@ public sealed class MainWindow : Window
 {
     readonly Project _project;
     readonly ListBox _sheets = new();
+    TabControl _lists = null!;
+    ComboBox _sideBox = null!, _directionBox = null!;
     readonly Image _preview = new() { Stretch = Stretch.Uniform };
     readonly Slider _zoom = new() { Minimum = 1, Maximum = 8, Value = 2.5, Width = 160 };
     readonly TextBlock _status = new() { Margin = new Thickness(8, 4) };
@@ -71,7 +81,7 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(Button("Export Excel lists", ExportExcel));
         toolbar.Children.Add(new TextBlock { Text = "Zoom", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) });
         toolbar.Children.Add(_zoom);
-        var side = new ComboBox
+        var side = _sideBox = new ComboBox
         {
             ItemsSource = Enum.GetValues<TitleBlockSide>(),
             SelectedItem = project.TitleBlockSide,
@@ -80,7 +90,7 @@ public sealed class MainWindow : Window
         {
             if (side.SelectedItem is TitleBlockSide s) { _project.TitleBlockSide = s; ShowSheet(); }
         };
-        var direction = new ComboBox
+        var direction = _directionBox = new ComboBox
         {
             ItemsSource = new[] { "Text: normal", "Text: flipped" },
             SelectedIndex = (int)project.TitleTextDirection,
@@ -126,7 +136,7 @@ public sealed class MainWindow : Window
             ShowSheet();
         };
 
-        var lists = new TabControl
+        var lists = _lists = new TabControl
         {
             Height = 220,
             ItemsSource = new[]
@@ -173,17 +183,19 @@ public sealed class MainWindow : Window
     static ListBox ListView(IEnumerable<string> rows) =>
         new() { ItemsSource = rows.ToList(), FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 12 };
 
+    void FindWhereUsed()
+    {
+        var tag = _whereUsedInput.Text?.Trim() ?? "";
+        var hits = ProjectLists.WhereUsed(_project, tag);
+        _whereUsedResult.Text = hits.Count == 0
+            ? $"'{tag}' is not used on any sheet."
+            : string.Join("\n", hits.Select(h => $"Sheet {h.SheetNumber}: {h.SheetTitle} ({h.Type})"));
+    }
+
     Control WhereUsedPanel()
     {
         var go = new Button { Content = "Find" };
-        go.Click += (_, _) =>
-        {
-            var tag = _whereUsedInput.Text?.Trim() ?? "";
-            var hits = ProjectLists.WhereUsed(_project, tag);
-            _whereUsedResult.Text = hits.Count == 0
-                ? $"'{tag}' is not used on any sheet."
-                : string.Join("\n", hits.Select(h => $"Sheet {h.SheetNumber}: {h.SheetTitle} ({h.Type})"));
-        };
+        go.Click += (_, _) => FindWhereUsed();
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         row.Children.Add(_whereUsedInput);
         row.Children.Add(go);
@@ -212,6 +224,42 @@ public sealed class MainWindow : Window
         _preview.Width = info.Width;
         _preview.Height = info.Height;
         _status.Text = $"Sheet {_project.SheetNumber(sheet)} of {_project.Sheets.Count}: {sheet.Title}  |  {sheet.Size}  |  {drawing.Items.Count} objects";
+    }
+
+    /// <summary>Saves a PNG of the whole window for each sheet, each list tab and the title block options.</summary>
+    public async Task CaptureAll(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        async Task Shot(string name)
+        {
+            await Task.Delay(400);
+            var size = new PixelSize((int)Bounds.Width, (int)Bounds.Height);
+            using var rtb = new RenderTargetBitmap(size);
+            rtb.Render(this);
+            rtb.Save(Path.Combine(dir, name + ".png"));
+        }
+
+        _lists.SelectedIndex = 0;
+        for (int i = 0; i < _project.Sheets.Count; i++)
+        {
+            _sheets.SelectedIndex = i;
+            await Shot($"{i + 1:00}-{string.Concat(_project.Sheets[i].Title.Select(c => char.IsLetterOrDigit(c) ? c : '-'))}");
+        }
+        _sheets.SelectedIndex = 2;
+        string[] tabs = ["list-material", "list-wire", "list-material-summary", "list-cable-summary", "list-where-used"];
+        for (int t = 0; t < tabs.Length; t++)
+        {
+            _lists.SelectedIndex = t;
+            if (t == 4) { _whereUsedInput.Text = "PS1"; FindWhereUsed(); }
+            await Shot(tabs[t]);
+        }
+        _lists.SelectedIndex = 0;
+        _sideBox.SelectedItem = TitleBlockSide.Left;
+        await Shot("title-block-left");
+        _directionBox.SelectedIndex = 1;
+        await Shot("title-block-left-flipped");
+        _sideBox.SelectedItem = TitleBlockSide.Bottom;
+        _directionBox.SelectedIndex = 0;
     }
 
     /// <summary>Preview pixels (Y down) to sheet mm (Y up).</summary>
