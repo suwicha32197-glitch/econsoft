@@ -13,7 +13,7 @@ public class ModelTests
 
         Assert.Equal(3, lines.Single(l => l.PartNo == "CJ1W-AD081-V1").Quantity);
         Assert.Equal("AI1, AI2, AI3", lines.Single(l => l.PartNo == "CJ1W-AD081-V1").Tags);
-        Assert.Equal(38, lines.Single(l => l.PartNo == "TERM-2L-2.5").Quantity);
+        Assert.Equal(38, lines.Single(l => l.PartNo == "BHDH15MW").Quantity);
         Assert.Contains(lines, l => l.PartNo == "DIN-35" && l.Unit == "m");
         // Duct length is measured from the ducts on the panel layout: 2 x 540 + 3 x 360 mm.
         Assert.Equal(2.2, lines.Single(l => l.PartNo == "DUCT-40x60").Quantity);
@@ -116,7 +116,7 @@ public class SummaryTests
         var p = SampleProjects.Parameter2024();
         var lines = ProjectSummaries.MaterialSummary(p);
 
-        Assert.Equal(38, lines.Single(l => l.Category == "Terminals" && l.PartNo == "TERM-2L-2.5").Quantity);
+        Assert.Equal(38, lines.Single(l => l.Category == "Terminals" && l.PartNo == "BHDH15MW").Quantity);
         var signal = lines.Single(l => l.Category == "Wire" && l.PartNo == "WIRE 0.5 mm²");
         Assert.Equal("m", signal.Unit);
         Assert.StartsWith("56 wires", signal.Note);

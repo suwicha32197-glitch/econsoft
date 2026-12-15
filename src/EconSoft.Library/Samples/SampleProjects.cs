@@ -33,8 +33,8 @@ public static class SampleProjects
         p.AddPart(GenericParts.CircuitProtector());
         p.AddPart(GenericParts.NoiseFilter());
         p.AddPart(GenericParts.SwitchHub());
-        p.AddPart(GenericParts.Terminal());
-        p.AddPart(GenericParts.Terminal2Level());
+        p.AddPart(IdecParts.Bnh15Lw());
+        p.AddPart(IdecParts.Bhdh15Mw());
         p.AddPart(GenericParts.FieldDevice("RECT-DN", "Rectifier (DeviceNet slave)", "V+", "CAN L", "Shield", "CAN H", "V-"));
         p.AddPart(GenericParts.FieldDevice("FM-4-20", "FLOW Meter", "+", "-"));
         p.AddPart(GenericParts.FieldDevice("DP32", "Level Display DP32", "OUT+", "OUT-", "IN+", "IN-"));
@@ -72,11 +72,11 @@ public static class SampleProjects
         p.AddDevice("LT1", "TX-LVL", DeviceLocation.Field);
 
         // Terminal strips.
-        var tb1 = p.AddTerminalStrip("TB1", "TERM-4", 3, twoLevel: false);
-        tb1.X = 48; tb1.Y = 57;
+        var tb1 = p.AddTerminalStrip("TB1", "BNH15LW", 3, twoLevel: false);
+        tb1.X = 48; tb1.Y = 58;
         tb1.Mark(1, "L"); tb1.Mark(2, "N"); tb1.Mark(3, "E");
-        var tb2 = p.AddTerminalStrip("TB2", "TERM-2L-2.5", 38, twoLevel: true);
-        tb2.X = 88; tb2.Y = 47;
+        var tb2 = p.AddTerminalStrip("TB2", "BHDH15MW", 38, twoLevel: true);
+        tb2.X = 88; tb2.Y = 46;
 
         // Power wiring.
         p.AddWire("L", new("TB1", "1"), new("CP1", "1"), "1.25 mm²", "Black");

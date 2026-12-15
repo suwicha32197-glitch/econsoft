@@ -62,7 +62,7 @@ Set `AVALONIA_TELEMETRY_OPTOUT=1` to stop Avalonia's build telemetry.
 
 ## Known prototype limits
 
-- Omron CJ unit widths come from datasheets; other part sizes and panel positions were measured from
+- Omron CJ unit widths and IDEC terminal sizes (BNH15LW, BHDH15MW) come from catalogs; other part sizes and panel positions were measured from
   the original Panel Layout sheet. Part numbers marked `(confirm)` are placeholders.
 - Cable lengths in the sample are placeholders; wire lengths are estimated from the panel layout
   (horizontal + vertical distance + 0.3 m allowance) until real lengths are entered.

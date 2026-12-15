@@ -93,17 +93,7 @@ public static class GenericParts
         Pins = [new("+", PinKind.Power, PinSide.Left), new("-", PinKind.Power, PinSide.Left), new("Port 1", PinKind.Network, PinSide.Right)],
     };
 
-    public static Part Terminal() => new()
-    {
-        Brand = "(confirm)", PartNo = "TERM-4", Description = "Terminal block 4 mm²",
-        Width = 12.3, Height = 40, Depth = 45,
-    };
 
-    public static Part Terminal2Level() => new()
-    {
-        Brand = "(confirm)", PartNo = "TERM-2L-2.5", Description = "Two-level terminal block 2.5 mm²",
-        Width = 8.1, Height = 60, Depth = 55,
-    };
 
     public static Part FieldDevice(string partNo, string description, params string[] pins) =>
         FieldDevice(partNo, description, 0, 0, pins);
@@ -118,5 +108,29 @@ public static class GenericParts
     {
         Brand = "(confirm)", PartNo = partNo, Description = description, Width = width, Height = height,
         Pins = pins.Select(p => new PinDef(p, PinKind.Power)).ToList(),
+    };
+}
+
+/// <summary>
+/// IDEC BN-series DIN-rail terminal blocks. Width is the pitch along the rail, Height the
+/// length across the rail (mm), from the IDEC BNH/BN catalog drawings.
+/// </summary>
+public static class IdecParts
+{
+    /// <summary>Main power terminal: 600 V 15 A, M3.5, 22-14 AWG.</summary>
+    public static Part Bnh15Lw() => new()
+    {
+        Brand = "IDEC", PartNo = "BNH15LW", Description = "Terminal block 15A M3.5 (main power)",
+        Width = 10.5, Height = 38, Depth = 33.5,
+    };
+
+    /// <summary>
+    /// Two-level signal terminal. Dimensions from the IDEC two-level BN terminal (BNDH15W drawing:
+    /// 8 mm pitch, 62 mm across the rail); check against the BHDH15MW catalog page.
+    /// </summary>
+    public static Part Bhdh15Mw() => new()
+    {
+        Brand = "IDEC", PartNo = "BHDH15MW", Description = "Two-level terminal block (signal)",
+        Width = 8, Height = 62, Depth = 55.5,
     };
 }
