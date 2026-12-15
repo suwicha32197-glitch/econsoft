@@ -1,0 +1,183 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+using Avalonia.Themes.Fluent;
+using EconSoft.Core.Model;
+using EconSoft.Interop;
+using EconSoft.Library.Samples;
+using EconSoft.Sheets;
+using SkiaSharp;
+
+namespace EconSoft.App;
+
+public static class Program
+{
+    [STAThread]
+    public static void Main(string[] args) =>
+        AppBuilder.Configure<App>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+}
+
+public sealed class App : Application
+{
+    public override void Initialize() => Styles.Add(new FluentTheme());
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            desktop.MainWindow = new MainWindow(SampleProjects.Parameter2024());
+        base.OnFrameworkInitializationCompleted();
+    }
+}
+
+/// <summary>
+/// Prototype main window: sheet list on the left, sheet preview in the middle,
+/// Material list / wire list / where-used below. All UI text is English for now;
+/// it moves to resource files when Thai is added.
+/// </summary>
+public sealed class MainWindow : Window
+{
+    readonly Project _project;
+    readonly ListBox _sheets = new();
+    readonly Image _preview = new() { Stretch = Stretch.Uniform };
+    readonly Slider _zoom = new() { Minimum = 1, Maximum = 8, Value = 2.5, Width = 160 };
+    readonly TextBlock _status = new() { Margin = new Thickness(8, 4) };
+    readonly TextBox _whereUsedInput = new() { PlaceholderText = "Tag, e.g. PS1", Width = 140 };
+    readonly TextBlock _whereUsedResult = new() { TextWrapping = TextWrapping.Wrap };
+
+    public MainWindow(Project project)
+    {
+        _project = project;
+        Title = $"EconSoft - {project.Name}";
+        Width = 1400;
+        Height = 900;
+
+        _sheets.ItemsSource = project.Sheets
+            .Select(s => $"{project.SheetNumber(s)}/{project.Sheets.Count}  {s.Title}  ({s.Type})").ToList();
+        _sheets.SelectionChanged += (_, _) => ShowSheet();
+        _zoom.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) ShowSheet(); };
+
+        var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(8) };
+        toolbar.Children.Add(Button("Export PDF", ExportPdf));
+        toolbar.Children.Add(Button("Export DXF", ExportDxf));
+        toolbar.Children.Add(Button("Export Excel lists", ExportExcel));
+        toolbar.Children.Add(new TextBlock { Text = "Zoom", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) });
+        toolbar.Children.Add(_zoom);
+
+        var lists = new TabControl
+        {
+            Height = 220,
+            ItemsSource = new[]
+            {
+                new TabItem { Header = "Material list", Content = ListView(ProjectLists.Material(project)
+                    .Select(m => $"{m.Item,3}  {m.Tags,-16} {m.Brand,-10} {m.PartNo,-16} {m.Description,-44} {m.Quantity,6:0.##} {m.Unit}")) },
+                new TabItem { Header = "Wire list", Content = ListView(ProjectLists.WireList(project)
+                    .Select(w => $"{w.Number,-10} {w.From,-14} -> {w.To,-14} {w.Size,-10} sheet {w.UsedOn}")) },
+                new TabItem { Header = "Where used", Content = WhereUsedPanel() },
+            },
+        };
+
+        var root = new DockPanel();
+        DockPanel.SetDock(toolbar, Dock.Top);
+        root.Children.Add(toolbar);
+        DockPanel.SetDock(_status, Dock.Bottom);
+        root.Children.Add(_status);
+        DockPanel.SetDock(lists, Dock.Bottom);
+        root.Children.Add(lists);
+        var sheetPanel = new Border { Width = 300, Child = _sheets, BorderThickness = new Thickness(0, 0, 1, 0), BorderBrush = Brushes.LightGray };
+        DockPanel.SetDock(sheetPanel, Dock.Left);
+        root.Children.Add(sheetPanel);
+        root.Children.Add(new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            Background = Brushes.Gray,
+            Content = _preview,
+        });
+        Content = root;
+        _sheets.SelectedIndex = 0;
+    }
+
+    static Button Button(string text, Func<Task> action)
+    {
+        var b = new Button { Content = text };
+        b.Click += async (_, _) => await action();
+        return b;
+    }
+
+    static ListBox ListView(IEnumerable<string> rows) =>
+        new() { ItemsSource = rows.ToList(), FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 12 };
+
+    Control WhereUsedPanel()
+    {
+        var go = new Button { Content = "Find" };
+        go.Click += (_, _) =>
+        {
+            var tag = _whereUsedInput.Text?.Trim() ?? "";
+            var hits = ProjectLists.WhereUsed(_project, tag);
+            _whereUsedResult.Text = hits.Count == 0
+                ? $"'{tag}' is not used on any sheet."
+                : string.Join("\n", hits.Select(h => $"Sheet {h.SheetNumber}: {h.SheetTitle} ({h.Type})"));
+        };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        row.Children.Add(_whereUsedInput);
+        row.Children.Add(go);
+        var panel = new StackPanel { Margin = new Thickness(8), Spacing = 8 };
+        panel.Children.Add(row);
+        panel.Children.Add(_whereUsedResult);
+        return panel;
+    }
+
+    void ShowSheet()
+    {
+        if (_sheets.SelectedIndex < 0) return;
+        var sheet = _project.Sheets[_sheets.SelectedIndex];
+        var drawing = SheetBuilder.Build(_project, sheet);
+        float pxPerMm = (float)_zoom.Value;
+
+        var info = new SKImageInfo((int)(drawing.Width * pxPerMm), (int)(drawing.Height * pxPerMm));
+        using var surface = SKSurface.Create(info);
+        surface.Canvas.Clear(SKColors.White);
+        SkiaRenderer.Render(surface.Canvas, drawing, pxPerMm, colour: true);
+        using var image = surface.Snapshot();
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        using var stream = data.AsStream();
+        _preview.Source = new Bitmap(stream);
+        _preview.Width = info.Width;
+        _preview.Height = info.Height;
+        _status.Text = $"Sheet {_project.SheetNumber(sheet)} of {_project.Sheets.Count}: {sheet.Title}  |  {sheet.Size}  |  {drawing.Items.Count} objects";
+    }
+
+    async Task<string?> PickFolder()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose export folder" });
+        return folders.Count == 0 ? null : folders[0].TryGetLocalPath();
+    }
+
+    async Task ExportPdf()
+    {
+        if (await PickFolder() is not { } dir) return;
+        var path = Path.Combine(dir, $"{_project.Name}.pdf");
+        PdfExporter.Export(SheetBuilder.BuildAll(_project), path, _project.Name);
+        _status.Text = $"Saved {path}";
+    }
+
+    async Task ExportDxf()
+    {
+        if (await PickFolder() is not { } dir) return;
+        var sheets = SheetBuilder.BuildAll(_project);
+        for (int i = 0; i < sheets.Count; i++)
+            DxfExporter.Export(sheets[i], Path.Combine(dir, $"{i + 1:00}-{sheets[i].Title}.dxf"));
+        _status.Text = $"Saved {sheets.Count} DXF files to {dir}";
+    }
+
+    async Task ExportExcel()
+    {
+        if (await PickFolder() is not { } dir) return;
+        var path = Path.Combine(dir, $"{_project.Name}-lists.xlsx");
+        ExcelExporter.Export(_project, path);
+        _status.Text = $"Saved {path}";
+    }
+}

@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/EconSoft.App/EconSoft.App.csproj" />
+    <Project Path="src/EconSoft.Cli/EconSoft.Cli.csproj" />
+    <Project Path="src/EconSoft.Core/EconSoft.Core.csproj" />
+    <Project Path="src/EconSoft.Interop/EconSoft.Interop.csproj" />
+    <Project Path="src/EconSoft.Library/EconSoft.Library.csproj" />
+    <Project Path="src/EconSoft.Sheets/EconSoft.Sheets.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/EconSoft.Tests/EconSoft.Tests.csproj" />
+  </Folder>
+</Solution>

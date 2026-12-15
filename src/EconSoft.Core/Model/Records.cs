@@ -1,0 +1,77 @@
+namespace EconSoft.Core.Model;
+
+public enum PinKind { Power, DigitalOut, DigitalIn, AnalogIn, Common, Network, Ground }
+
+/// <summary>Which side of a device box a pin is drawn on in wiring diagrams.</summary>
+public enum PinSide { Auto, Left, Right }
+
+/// <summary>A connection point defined on a catalog part. Auto side: first half left, rest right.</summary>
+public sealed record PinDef(string Name, PinKind Kind, PinSide Side = PinSide.Auto);
+
+/// <summary>A catalog part from the device library (Omron, Mitsubishi, Keyence, Siemens, AB, custom).</summary>
+public sealed class Part
+{
+    public required string Brand { get; init; }
+    public required string PartNo { get; init; }
+    public required string Description { get; init; }
+    /// <summary>Footprint on the backplate in mm.</summary>
+    public double Width { get; init; }
+    public double Height { get; init; }
+    public double Depth { get; init; }
+    public string Unit { get; init; } = "pcs";
+    public List<PinDef> Pins { get; init; } = [];
+}
+
+/// <summary>A placed device instance with a unique tag, e.g. PS1.</summary>
+public sealed class Device(string tag, Part part, DeviceLocation location)
+{
+    public string Tag { get; set; } = tag;
+    public Part Part { get; } = part;
+    public DeviceLocation Location { get; set; } = location;
+    /// <summary>Position on the backplate (mm, origin bottom-left of backplate).</summary>
+    public double X { get; set; }
+    public double Y { get; set; }
+    /// <summary>Optional label overriding the part description on drawings.</summary>
+    public string? Label { get; set; }
+}
+
+public sealed class TerminalStrip(string tag, Part part, int count, bool twoLevel)
+{
+    public string Tag { get; } = tag;
+    public Part Part { get; } = part;
+    public int Count { get; } = count;
+    public bool TwoLevel { get; } = twoLevel;
+    public double X { get; set; }
+    public double Y { get; set; }
+    /// <summary>Marking per terminal: key = (level, number). Level 0 = upper/only, 1 = lower.</summary>
+    public Dictionary<(int Level, int Number), string> Markings { get; } = [];
+
+    public void Mark(int number, string marking, int level = 0) => Markings[(level, number)] = marking;
+
+    public string MarkingOf(int number, int level = 0) =>
+        Markings.TryGetValue((level, number), out var m) ? m : "";
+}
+
+/// <summary>One end of a wire: a device pin or a terminal.</summary>
+public sealed record Endpoint(string Owner, string Point)
+{
+    public override string ToString() => $"{Owner}:{Point}";
+}
+
+public sealed record Wire(string Number, Endpoint From, Endpoint To, string Size, string Colour);
+
+public sealed record Cable(string Tag, string Type, int Cores, bool Shielded, string FromDevice, string ToDevice);
+
+/// <summary>A sheet in the drawing set. Its number is computed from its position.</summary>
+public sealed class Sheet(SheetType type, string title)
+{
+    public SheetType Type { get; } = type;
+    public string Title { get; set; } = title;
+    public SheetSize Size { get; set; } = SheetSize.A3;
+    /// <summary>Devices this sheet shows (used by wiring and cabling sheets and for cross-references).</summary>
+    public List<string> DeviceTags { get; } = [];
+    public string Revision { get; set; } = "";
+}
+
+/// <summary>A Material line with no drawing symbol (ducts, DIN rail, wire by length).</summary>
+public sealed record ManualMaterialLine(string Brand, string PartNo, string Description, double Quantity, string Unit);

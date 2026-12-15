@@ -1,1 +1,68 @@
-# econsoft
+# EconSoft
+
+Electrical drawing software for industrial control panels. Electrical engineers
+enter devices, terminals and wires once; every sheet, the Material list and the
+wire list are generated from that one project model, so they always agree.
+
+Runs on Windows and macOS (C# / .NET 10 / Avalonia).
+
+## Status: prototype (step 3)
+
+The prototype rebuilds the 2024-Parameter sample (Omron CJ panel, DDK Thailand) as
+project data and generates the drawing set from it:
+
+| # | Sheet | Type |
+|---|-------|------|
+| 1 | Panel Layout | Panel layout, enclosure 500 x 600, backplate 440 x 540, real-mm dimensions |
+| 2 | Terminal Layout | Terminal diagram, TB1 and two-level TB2 (1-38) |
+| 3 | Wiring Power | Wiring diagram |
+| 4 | Wiring Output | Wiring diagram (CJ1W-OC211) |
+| 5-6 | Wiring Analog 01/02 | Wiring diagram (CJ1W-AD081-V1, AD041-V1) |
+| 7-8 | DeviceNet / External Connection | Cabling diagram |
+| 9 | System Overview | High-level wiring diagram |
+| 10 | Component List | Material list sheet |
+| 11 | Wire List | Wire list with "drawn on sheet" cross-references |
+
+Outputs: multi-page PDF, DXF (one file per sheet and one file with all sheets),
+Excel workbook with the Material list and wire list.
+
+## Layout
+
+```
+src/
+  EconSoft.Core      project model, Material list, wire list, where-used, drawing primitives
+  EconSoft.Library   device library (Omron starter parts) and the sample project
+  EconSoft.Sheets    sheet frame + title block, one generator per sheet type
+  EconSoft.Interop   DXF (ACadSharp), PDF/PNG (SkiaSharp), Excel (ClosedXML)
+  EconSoft.Cli       command-line export
+  EconSoft.App       Avalonia desktop app (sheet list, preview, lists, export)
+tests/
+  EconSoft.Tests     xUnit tests
+```
+
+## Build and run
+
+Requires the .NET 10 SDK.
+
+```sh
+dotnet build EconSoft.slnx
+dotnet test
+
+# Desktop app (Windows / macOS / Linux)
+dotnet run --project src/EconSoft.App
+
+# Export the sample drawing set to ./out (add --png for previews)
+dotnet run --project src/EconSoft.Cli -- export-sample out --png
+```
+
+Set `AVALONIA_TELEMETRY_OPTOUT=1` to stop Avalonia's build telemetry.
+
+## Known prototype limits
+
+- Part sizes and the non-Omron part numbers marked `(confirm)` are placeholders.
+- Terminal assignments follow the sample's pattern but are not a copy of every marking.
+- Sheets are generated, not yet editable by hand (step 4: editor).
+- Long lists do not yet continue onto a second sheet.
+- Cross-references give the sheet number; grid cell (e.g. /5.C3) comes with the editor.
+- Only the IEC look is drawn; ANSI/JIC and JIS symbol sets come with the symbol library.
+- Project save/open (.econ SQLite file) and DXF import come next.

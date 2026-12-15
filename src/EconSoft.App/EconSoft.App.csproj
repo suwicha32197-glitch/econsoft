@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>EconSoft</AssemblyName>
+    <ApplicationManifest Condition="Exists('app.manifest')">app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\EconSoft.Core\EconSoft.Core.csproj" />
+    <ProjectReference Include="..\EconSoft.Library\EconSoft.Library.csproj" />
+    <ProjectReference Include="..\EconSoft.Sheets\EconSoft.Sheets.csproj" />
+    <ProjectReference Include="..\EconSoft.Interop\EconSoft.Interop.csproj" />
+  </ItemGroup>
+</Project>
