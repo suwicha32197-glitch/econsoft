@@ -17,6 +17,8 @@ public enum SheetType
     HighLevelWiring,
     CablingDiagram,
     WireList,
+    MaterialSummary,
+    CableList,
 }
 
 public enum SheetSize { A4, A3, A2 }

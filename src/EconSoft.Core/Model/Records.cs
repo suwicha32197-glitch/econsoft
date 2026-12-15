@@ -58,9 +58,12 @@ public sealed record Endpoint(string Owner, string Point)
     public override string ToString() => $"{Owner}:{Point}";
 }
 
-public sealed record Wire(string Number, Endpoint From, Endpoint To, string Size, string Colour);
+/// <summary>A wire. LengthM = 0 means "estimate from the panel layout".</summary>
+public sealed record Wire(string Number, Endpoint From, Endpoint To, string Size, string Colour, double LengthM = 0);
 
-public sealed record Cable(string Tag, string Type, int Cores, bool Shielded, string FromDevice, string ToDevice);
+/// <summary>A cable with its spec. Length in metres (0 = not entered yet).</summary>
+public sealed record Cable(string Tag, string Type, int Cores, bool Shielded, string FromDevice, string ToDevice,
+    string CoreSize = "", double LengthM = 0, string PartNo = "");
 
 /// <summary>A sheet in the drawing set. Its number is computed from its position.</summary>
 public sealed class Sheet(SheetType type, string title)

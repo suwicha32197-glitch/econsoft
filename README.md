@@ -22,9 +22,11 @@ project data and generates the drawing set from it:
 | 9 | System Overview | High-level wiring diagram |
 | 10 | Component List | Material list sheet |
 | 11 | Wire List | Wire list with "drawn on sheet" cross-references |
+| 12 | Cable Spec Summary | Every cable (type, cores x size, shield, from/to, length) plus totals by spec |
+| 13 | Material Summary | All material for purchasing: devices, terminals, panel material, wire by size/colour (m), cable by spec (m) |
 
 Outputs: multi-page PDF, DXF (one file per sheet and one file with all sheets),
-Excel workbook with the Material list and wire list.
+Excel workbook with the Material list, wire list, Material summary and cable summary.
 
 ## Layout
 
@@ -60,6 +62,8 @@ Set `AVALONIA_TELEMETRY_OPTOUT=1` to stop Avalonia's build telemetry.
 ## Known prototype limits
 
 - Part sizes and the non-Omron part numbers marked `(confirm)` are placeholders.
+- Cable lengths in the sample are placeholders; wire lengths are estimated from the panel layout
+  (horizontal + vertical distance + 0.3 m allowance) until real lengths are entered.
 - Terminal assignments follow the sample's pattern but are not a copy of every marking.
 - Sheets are generated, not yet editable by hand (step 4: editor).
 - Long lists do not yet continue onto a second sheet.

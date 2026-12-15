@@ -112,4 +112,38 @@ public static class ListSheets
             ["Wire No.", "From", "To", "Size", "Colour", "Drawn on sheet"], rows,
             rowH: 5, textH: 2.2, maxRows: (int)((y2 - 16 - y1 - 10) / 5) - 1);
     }
+
+    public static void DrawMaterialSummary(SheetDrawing d, Project project)
+    {
+        var (x1, y1, x2, y2) = SheetFrame.DrawingArea(d);
+        d.Text((x1 + x2) / 2, y2 - 10, "MATERIAL SUMMARY", 4, HAlign.Center);
+        var rows = ProjectSummaries.MaterialSummary(project).Select(m => new[]
+        {
+            m.Category, m.Brand, m.PartNo, m.Description, m.Quantity.ToString("0.##"), m.Unit, m.Note,
+        });
+        Draw.Table(d, x1 + 5, y2 - 16, [32, 22, 44, 100, 16, 12, 150],
+            ["Category", "Maker", "Part No. / Spec", "Description", "Qty", "Unit", "Tags / note"], rows,
+            rowH: 5.5, textH: 2.2, maxRows: (int)((y2 - 16 - y1 - 14) / 5.5) - 1);
+        d.Text(x1 + 5, y1 + 4, $"Wire lengths without an entered value are estimated from the panel layout + {ProjectSummaries.WireAllowanceM:0.0} m allowance per wire.", 2.2);
+    }
+
+    public static void DrawCableList(SheetDrawing d, Project project)
+    {
+        var (x1, y1, x2, y2) = SheetFrame.DrawingArea(d);
+        d.Text((x1 + x2) / 2, y2 - 10, "CABLE SPEC SUMMARY", 4, HAlign.Center);
+        var rows = ProjectSummaries.CableList(project).Select(c => new[]
+        {
+            c.Tag, c.Type, c.Spec, c.Shielded ? "Yes" : "No", c.From, c.To, c.LengthM > 0 ? c.LengthM.ToString("0.#") : "-",
+        });
+        double y = Draw.Table(d, x1 + 5, y2 - 16, [24, 70, 40, 18, 30, 30, 22],
+            ["Cable", "Type", "Cores x size", "Shield", "From", "To", "Length m"], rows, rowH: 5.5, textH: 2.3);
+
+        d.Text(x1 + 5, y - 10, "TOTAL BY CABLE SPEC", 3);
+        var totals = ProjectSummaries.CableTotals(project).Select(t => new[]
+        {
+            t.Type, t.Spec, t.Shielded ? "Yes" : "No", t.Count.ToString(), t.TotalLengthM.ToString("0.#"),
+        });
+        Draw.Table(d, x1 + 5, y - 14, [70, 40, 18, 18, 30],
+            ["Type", "Cores x size", "Shield", "Count", "Total m"], totals, rowH: 5.5, textH: 2.3);
+    }
 }

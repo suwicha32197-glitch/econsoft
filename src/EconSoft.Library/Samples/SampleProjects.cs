@@ -63,18 +63,18 @@ public static class SampleProjects
         tb2.X = 60; tb2.Y = 40;
 
         // Power wiring.
-        p.AddWire("L", new("TB1", "1"), new("CP1", "1"));
-        p.AddWire("N", new("TB1", "2"), new("CP1", "3"));
-        p.AddWire("L1", new("CP1", "2"), new("NF1", "1"));
-        p.AddWire("N1", new("CP1", "4"), new("NF1", "2"));
-        p.AddWire("L2", new("NF1", "3"), new("PLC-PS", "L"));
-        p.AddWire("N2", new("NF1", "4"), new("PLC-PS", "N"));
-        p.AddWire("L2", new("NF1", "3"), new("PS1", "L"));
-        p.AddWire("N2", new("NF1", "4"), new("PS1", "N"));
-        p.AddWire("P24", new("PS1", "+V"), new("HUB1", "+"));
-        p.AddWire("N24", new("PS1", "-V"), new("HUB1", "-"));
-        p.AddWire("P24", new("PS1", "+V"), new("TB2", "37U"));
-        p.AddWire("N24", new("PS1", "-V"), new("TB2", "37L"));
+        p.AddWire("L", new("TB1", "1"), new("CP1", "1"), "1.25 mm²", "Black");
+        p.AddWire("N", new("TB1", "2"), new("CP1", "3"), "1.25 mm²", "Black");
+        p.AddWire("L1", new("CP1", "2"), new("NF1", "1"), "1.25 mm²", "Black");
+        p.AddWire("N1", new("CP1", "4"), new("NF1", "2"), "1.25 mm²", "Black");
+        p.AddWire("L2", new("NF1", "3"), new("PLC-PS", "L"), "1.25 mm²", "Black");
+        p.AddWire("N2", new("NF1", "4"), new("PLC-PS", "N"), "1.25 mm²", "Black");
+        p.AddWire("L2", new("NF1", "3"), new("PS1", "L"), "1.25 mm²", "Black");
+        p.AddWire("N2", new("NF1", "4"), new("PS1", "N"), "1.25 mm²", "Black");
+        p.AddWire("P24", new("PS1", "+V"), new("HUB1", "+"), "0.75 mm²", "Red");
+        p.AddWire("N24", new("PS1", "-V"), new("HUB1", "-"), "0.75 mm²", "Blue");
+        p.AddWire("P24", new("PS1", "+V"), new("TB2", "37U"), "0.75 mm²", "Red");
+        p.AddWire("N24", new("PS1", "-V"), new("TB2", "37L"), "0.75 mm²", "Blue");
         tb2.Mark(37, "P24", 0); tb2.Mark(37, "N24", 1);
         tb2.Mark(38, "P24", 0); tb2.Mark(38, "N24", 1);
 
@@ -84,10 +84,10 @@ public static class SampleProjects
             int term = i / 2 + 1;
             string level = i % 2 == 0 ? "U" : "L";
             string name = $"OUT{i:00}";
-            p.AddWire(name, new("OUT00", i.ToString("00")), new("TB2", $"{term}{level}"));
+            p.AddWire(name, new("OUT00", i.ToString("00")), new("TB2", $"{term}{level}"), "0.75 mm²", "Grey");
             tb2.Mark(term, name, i % 2);
         }
-        p.AddWire("P24", new("OUT00", "COM"), new("TB2", "38U"));
+        p.AddWire("P24", new("OUT00", "COM"), new("TB2", "38U"), "0.75 mm²", "Red");
 
         // Analog inputs: channel + on upper level, - on lower level, from terminal 9 upwards.
         int t = 9;
@@ -96,19 +96,20 @@ public static class SampleProjects
             int n = int.Parse(tag[2..]);
             for (int c = 1; c <= ch && t <= 36; c++, t++)
             {
-                p.AddWire($"AI{n}-{c}+", new(tag, $"{c}+"), new("TB2", $"{t}U"));
-                p.AddWire($"AI{n}-{c}-", new(tag, $"{c}-"), new("TB2", $"{t}L"));
+                p.AddWire($"AI{n}-{c}+", new(tag, $"{c}+"), new("TB2", $"{t}U"), "0.5 mm²", "White");
+                p.AddWire($"AI{n}-{c}-", new(tag, $"{c}-"), new("TB2", $"{t}L"), "0.5 mm²", "White");
                 tb2.Mark(t, $"AI{n}-{c}+", 0);
                 tb2.Mark(t, $"AI{n}-{c}-", 1);
             }
         }
 
         // Cables.
-        p.Cables.Add(new Cable("DN-C1", "DeviceNet thin cable", 5, true, "DN1", "RECT1"));
-        p.Cables.Add(new Cable("DN-C2", "DeviceNet thin cable", 5, true, "RECT1", "RECT2"));
-        p.Cables.Add(new Cable("W1", "Instrument cable 2C", 2, true, "TB2", "FM1"));
-        p.Cables.Add(new Cable("W2", "Instrument cable 2C", 2, true, "TB2", "LD1"));
-        p.Cables.Add(new Cable("LAN1", "LAN cable CAT5e", 8, false, "PLC", "HUB1"));
+        // Cable sizes follow common practice; lengths are placeholders until site measurements exist.
+        p.Cables.Add(new Cable("DN-C1", "DeviceNet thin cable", 5, true, "DN1", "RECT1", "0.2 mm²", 15));
+        p.Cables.Add(new Cable("DN-C2", "DeviceNet thin cable", 5, true, "RECT1", "RECT2", "0.2 mm²", 10));
+        p.Cables.Add(new Cable("W1", "Instrument cable", 2, true, "TB2", "FM1", "1.25 mm²", 20));
+        p.Cables.Add(new Cable("W2", "Instrument cable", 2, true, "TB2", "LD1", "1.25 mm²", 25));
+        p.Cables.Add(new Cable("LAN1", "LAN cable CAT5e", 8, false, "PLC", "HUB1", "24 AWG", 1));
 
         // Manual Material lines (no drawing symbol).
         p.ManualMaterial.Add(new ManualMaterialLine("(confirm)", "ENC-500x600", "Enclosure 500 x 600 with backplate 440 x 540", 1, "set"));
@@ -127,6 +128,8 @@ public static class SampleProjects
         p.AddSheet(SheetType.HighLevelWiring, "System Overview");
         p.AddSheet(SheetType.ComponentList, "Component List");
         p.AddSheet(SheetType.WireList, "Wire List");
+        p.AddSheet(SheetType.CableList, "Cable Spec Summary");
+        p.AddSheet(SheetType.MaterialSummary, "Material Summary");
         return p;
     }
 

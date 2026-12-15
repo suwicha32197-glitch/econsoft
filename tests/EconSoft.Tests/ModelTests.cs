@@ -41,7 +41,7 @@ public class ModelTests
     {
         var p = SampleProjects.Parameter2024();
         var wireList = p.Sheets.Single(s => s.Type == SheetType.WireList);
-        Assert.Equal(p.Sheets.Count, p.SheetNumber(wireList));
+        Assert.Equal(11, p.SheetNumber(wireList));
 
         p.Sheets.Remove(wireList);
         p.Sheets.Insert(0, wireList);
@@ -77,4 +77,42 @@ public class ModelTests
     [InlineData("OUT00", "OUT00", 0)]
     public void Tag_sort_is_natural(string a, string b, int sign) =>
         Assert.Equal(sign, Math.Sign(TagComparer.Instance.Compare(a, b)));
+}
+
+public class SummaryTests
+{
+    [Fact]
+    public void Material_summary_has_devices_wire_and_cable_totals()
+    {
+        var p = SampleProjects.Parameter2024();
+        var lines = ProjectSummaries.MaterialSummary(p);
+
+        Assert.Equal(38, lines.Single(l => l.Category == "Terminals" && l.PartNo == "TERM-2L-2.5").Quantity);
+        var signal = lines.Single(l => l.Category == "Wire" && l.PartNo == "WIRE 0.5 mm²");
+        Assert.Equal("m", signal.Unit);
+        Assert.StartsWith("56 wires", signal.Note);
+        Assert.True(signal.Quantity > 56 * ProjectSummaries.WireAllowanceM);
+        Assert.Equal(45, lines.Single(l => l.Category == "Cable" && l.PartNo == "Instrument cable").Quantity);
+    }
+
+    [Fact]
+    public void Cable_totals_group_by_spec()
+    {
+        var p = SampleProjects.Parameter2024();
+        var dn = ProjectSummaries.CableTotals(p).Single(t => t.Type == "DeviceNet thin cable");
+
+        Assert.Equal("5C x 0.2 mm²", dn.Spec);
+        Assert.True(dn.Shielded);
+        Assert.Equal(2, dn.Count);
+        Assert.Equal(25, dn.TotalLengthM);
+    }
+
+    [Fact]
+    public void Entered_wire_length_overrides_estimate()
+    {
+        var p = SampleProjects.Parameter2024();
+        var w = p.Wires[0] with { LengthM = 2.5 };
+        Assert.Equal(2.5, ProjectSummaries.WireLengthM(p, w, out var estimated));
+        Assert.False(estimated);
+    }
 }

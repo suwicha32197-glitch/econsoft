@@ -19,6 +19,8 @@ public static class SheetBuilder
             case SheetType.CablingDiagram: CablingSheet.Draw(d, project, sheet); break;
             case SheetType.ComponentList: ListSheets.DrawComponentList(d, project); break;
             case SheetType.WireList: ListSheets.DrawWireList(d, project); break;
+            case SheetType.MaterialSummary: ListSheets.DrawMaterialSummary(d, project); break;
+            case SheetType.CableList: ListSheets.DrawCableList(d, project); break;
             case SheetType.FreeDrawing: break;
         }
         return d;

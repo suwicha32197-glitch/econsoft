@@ -76,6 +76,10 @@ public sealed class MainWindow : Window
                     .Select(m => $"{m.Item,3}  {m.Tags,-16} {m.Brand,-10} {m.PartNo,-16} {m.Description,-44} {m.Quantity,6:0.##} {m.Unit}")) },
                 new TabItem { Header = "Wire list", Content = ListView(ProjectLists.WireList(project)
                     .Select(w => $"{w.Number,-10} {w.From,-14} -> {w.To,-14} {w.Size,-10} sheet {w.UsedOn}")) },
+                new TabItem { Header = "Material summary", Content = ListView(ProjectSummaries.MaterialSummary(project)
+                    .Select(m => $"{m.Category,-15} {m.PartNo,-22} {m.Description,-46} {m.Quantity,7:0.##} {m.Unit,-4} {m.Note}")) },
+                new TabItem { Header = "Cable summary", Content = ListView(ProjectSummaries.CableList(project)
+                    .Select(c => $"{c.Tag,-8} {c.Type,-24} {c.Spec,-14} {(c.Shielded ? "shielded" : ""),-9} {c.From,-6} -> {c.To,-6} {c.LengthM,5:0.#} m")) },
                 new TabItem { Header = "Where used", Content = WhereUsedPanel() },
             },
         };

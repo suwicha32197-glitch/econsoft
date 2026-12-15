@@ -77,6 +77,8 @@ public class ExportTests : IDisposable
         using var wb = new ClosedXML.Excel.XLWorkbook(path);
         Assert.True(wb.Worksheets.Contains("Material list"));
         Assert.True(wb.Worksheets.Contains("Wire list"));
+        Assert.True(wb.Worksheets.Contains("Material summary"));
+        Assert.True(wb.Worksheets.Contains("Cable summary"));
         Assert.Equal(p.Wires.Count + 1, wb.Worksheet("Wire list").LastRowUsed()!.RowNumber());
     }
 }
