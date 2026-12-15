@@ -104,7 +104,55 @@ public sealed class Project
         var device = Device(tag);
         Devices.Remove(device);
         Wires.RemoveAll(w => w.From.Owner == tag || w.To.Owner == tag);
-        foreach (var sheet in Sheets) sheet.DeviceTags.Remove(tag);
+        foreach (var sheet in Sheets)
+        {
+            sheet.DeviceTags.Remove(tag);
+            sheet.Symbols.Remove(tag);
+            sheet.WireNumbers.RemoveAll(n => !Wires.Any(w => w.Number == n));
+        }
+    }
+
+    /// <summary>Next free tag for a prefix: PS -> PS1, PS2 ...</summary>
+    public string NextTag(string prefix)
+    {
+        int n = 1;
+        while (Devices.Any(d => d.Tag == $"{prefix}{n}") || TerminalStrips.Any(s => s.Tag == $"{prefix}{n}")) n++;
+        return $"{prefix}{n}";
+    }
+
+    /// <summary>Next free numeric wire number (1, 2, 3 ...), ignoring non-numeric numbers.</summary>
+    public string NextWireNumber()
+    {
+        int max = Wires.Select(w => int.TryParse(w.Number, out var n) ? n : 0).DefaultIfEmpty(0).Max();
+        return (max + 1).ToString();
+    }
+
+    /// <summary>Places a device symbol on a hand-drawn sheet, adding the part to the project if needed.</summary>
+    public Device PlaceDevice(Sheet sheet, Part part, string tagPrefix, EconSoft.Core.Drawing.Pt at, DeviceLocation location = DeviceLocation.Backplate)
+    {
+        if (!Parts.Any(p => p.PartNo == part.PartNo)) AddPart(part);
+        var device = AddDevice(NextTag(tagPrefix), part.PartNo, location);
+        sheet.Symbols[device.Tag] = at;
+        if (!sheet.DeviceTags.Contains(device.Tag)) sheet.DeviceTags.Add(device.Tag);
+        return device;
+    }
+
+    /// <summary>Takes a symbol off a sheet. The device is removed from the project when no other sheet shows it.</summary>
+    public void RemoveSymbol(Sheet sheet, string tag)
+    {
+        sheet.Symbols.Remove(tag);
+        sheet.DeviceTags.Remove(tag);
+        var drawnHere = Wires.Where(w => (w.From.Owner == tag || w.To.Owner == tag) && sheet.WireNumbers.Contains(w.Number)).ToList();
+        foreach (var w in drawnHere) { Wires.Remove(w); sheet.WireNumbers.Remove(w.Number); }
+        if (!Sheets.Any(s => s.DeviceTags.Contains(tag)) && Devices.Any(d => d.Tag == tag)) RemoveDevice(tag);
+    }
+
+    /// <summary>Draws a wire between two pins on a hand-drawn sheet and adds it to the wire list.</summary>
+    public Wire DrawWire(Sheet sheet, Endpoint from, Endpoint to, string size = "0.75 mm²", string colour = "")
+    {
+        var wire = AddWire(NextWireNumber(), from, to, size, colour);
+        sheet.WireNumbers.Add(wire.Number);
+        return wire;
     }
 
     public Wire AddWire(string number, Endpoint from, Endpoint to, string size = "0.75 mm²", string colour = "", string cable = "")

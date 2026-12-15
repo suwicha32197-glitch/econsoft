@@ -10,6 +10,12 @@ public static class SheetBuilder
     public static SheetDrawing Build(Project project, Sheet sheet)
     {
         var d = SheetFrame.Create(project, sheet);
+        if (sheet.IsHandDrawn && sheet.Type is SheetType.FreeDrawing or SheetType.WiringDiagram or SheetType.HighLevelWiring or SheetType.CablingDiagram)
+        {
+            ManualSheet.Draw(d, project, sheet);
+            ApplyLabelOffsets(d, sheet);
+            return d;
+        }
         switch (sheet.Type)
         {
             case SheetType.PanelLayout: PanelLayoutSheet.Draw(d, project); break;

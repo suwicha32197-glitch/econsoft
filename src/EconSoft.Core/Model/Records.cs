@@ -22,13 +22,18 @@ public sealed class Part
     /// <summary>Round parts (pilot lamps, selector bezels, field lamps) are drawn as circles of diameter Width.</summary>
     public bool Round { get; init; }
     public List<PinDef> Pins { get; init; } = [];
+    /// <summary>Outline imported from a DXF drawing (lines in part mm, origin bottom-left). Empty = plain rectangle.</summary>
+    public List<OutlineSeg> Outline { get; init; } = [];
 }
+
+/// <summary>One straight segment of an imported part outline, in mm relative to the part's bottom-left corner.</summary>
+public sealed record OutlineSeg(double X1, double Y1, double X2, double Y2);
 
 /// <summary>A placed device instance with a unique tag, e.g. PS1.</summary>
 public sealed class Device(string tag, Part part, DeviceLocation location)
 {
     public string Tag { get; set; } = tag;
-    public Part Part { get; } = part;
+    public Part Part { get; set; } = part;
     public DeviceLocation Location { get; set; } = location;
     /// <summary>Position on the backplate (mm, origin bottom-left of backplate).</summary>
     public double X { get; set; }
@@ -82,6 +87,18 @@ public sealed class Sheet(SheetType type, string title)
     public EconSoft.Core.Drawing.TitleTextDirection? TitleTextDirection { get; set; }
     /// <summary>Label positions moved by the engineer: label key -> offset in mm. Kept when the sheet is regenerated.</summary>
     public Dictionary<string, (double Dx, double Dy)> LabelOffsets { get; } = [];
+
+    /// <summary>
+    /// True when the engineer lays this sheet out by hand (placed symbols and drawn wires) instead of
+    /// the automatic generator. Free drawing sheets are always hand-drawn.
+    /// </summary>
+    public bool Manual { get; set; }
+    /// <summary>Hand-placed device symbols: tag -> top-left corner of the symbol box in sheet mm.</summary>
+    public Dictionary<string, EconSoft.Core.Drawing.Pt> Symbols { get; } = [];
+    /// <summary>Wire numbers drawn on this hand-drawn sheet (routes are computed from the pin positions).</summary>
+    public List<string> WireNumbers { get; } = [];
+
+    public bool IsHandDrawn => Manual || Type == SheetType.FreeDrawing;
 
     public void MoveLabel(string key, double dx, double dy)
     {

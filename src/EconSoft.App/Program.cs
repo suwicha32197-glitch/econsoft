@@ -42,6 +42,9 @@ public sealed class App : Application
             int i = Array.IndexOf(args, "--screenshots");
             if (i >= 0 && i + 1 < args.Length)
                 window.Opened += async (_, _) => { await window.CaptureAll(args[i + 1]); desktop.Shutdown(); };
+            int k = Array.IndexOf(args, "--editor-shots");
+            if (k >= 0 && k + 1 < args.Length)
+                window.Opened += async (_, _) => { await window.CaptureEditor(args[k + 1]); desktop.Shutdown(); };
         }
         base.OnFrameworkInitializationCompleted();
     }

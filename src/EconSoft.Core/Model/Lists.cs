@@ -55,8 +55,10 @@ public static class ProjectLists
             .Select(w => new WireListRow(
                 w.Number, w.From.ToString(), w.To.ToString(), w.Size, w.Colour,
                 string.Join(", ", project.Sheets
-                    .Where(s => s.Type == SheetType.WiringDiagram
-                                && (s.DeviceTags.Contains(w.From.Owner) || s.DeviceTags.Contains(w.To.Owner)))
+                    .Where(s => s.IsHandDrawn
+                        ? s.WireNumbers.Contains(w.Number)
+                        : s.Type == SheetType.WiringDiagram
+                          && (s.DeviceTags.Contains(w.From.Owner) || s.DeviceTags.Contains(w.To.Owner)))
                     .Select(s => $"/{project.SheetNumber(s)}"))))
             .ToList();
 }

@@ -9,7 +9,9 @@ using Avalonia.Platform.Storage;
 using EconSoft.Core.Drawing;
 using EconSoft.Core.Model;
 using EconSoft.Interop;
+using EconSoft.Library;
 using EconSoft.Sheets;
+using EconSoft.Sheets.Generators;
 using SkiaSharp;
 
 namespace EconSoft.App;
@@ -44,6 +46,10 @@ public sealed class MainWindow : Window
     readonly TextBlock _whereUsedResult = new() { TextWrapping = TextWrapping.Wrap };
     readonly ComboBox _sideBox = new() { ItemsSource = Enum.GetValues<TitleBlockSide>(), MinWidth = 100 };
     readonly ComboBox _directionBox = new() { ItemsSource = new[] { "Normal", "Flipped" }, MinWidth = 100 };
+    readonly TabControl _ribbonTabs = new() { Background = Brushes.White, Padding = new Thickness(0) };
+    readonly TreeView _library = new() { Background = Brushes.White };
+    readonly TabControl _leftTabs = new() { Padding = new Thickness(0) };
+    readonly Dictionary<Tool, Button> _toolButtons = [];
     readonly ComboBox _newSheetType = new() { ItemsSource = Enum.GetValues<SheetType>(), SelectedIndex = 0, MinWidth = 150 };
 
     Sheet? _sheet;
@@ -53,6 +59,16 @@ public sealed class MainWindow : Window
     Point _dragStart, _panStart;
     Vector _panOffset;
     bool _panning;
+
+    // Editor state (hand-drawn sheets)
+    enum Tool { Select, Place, Wire }
+    Tool _tool = Tool.Select;
+    CatalogEntry? _placing;
+    string? _wireStart;
+    string? _selected;
+    bool _movingSymbol;
+    ManualLayout? _layout;
+    Pt _hover;
 
     public MainWindow(Project project)
     {
@@ -69,7 +85,12 @@ public sealed class MainWindow : Window
         _directionBox.SelectionChanged += (_, _) => { _project.TitleTextDirection = (TitleTextDirection)Math.Max(0, _directionBox.SelectedIndex); Redraw(); };
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("260,4,*,4,290") };
-        var left = Panel("PROJECT", _tree);
+        _leftTabs.ItemsSource = new[]
+        {
+            new TabItem { Header = "Project", FontSize = 13, Content = _tree },
+            new TabItem { Header = "Library", FontSize = 13, Content = _library },
+        };
+        var left = Panel("BROWSER", _leftTabs);
         var right = Panel("PROPERTIES", new ScrollViewer { Content = _props });
         _canvas.Content = _canvasImage;
         var centre = new DockPanel();
@@ -103,6 +124,18 @@ public sealed class MainWindow : Window
         BuildLists();
         BuildTree();
         _tree.SelectionChanged += (_, _) => OnTreeSelection();
+        BuildLibrary();
+        _library.SelectionChanged += (_, _) =>
+        {
+            if ((_library.SelectedItem as TreeViewItem)?.Tag is CatalogEntry e) StartPlacing(e);
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.Source is TextBox) return;
+            if (e.Key == Key.Escape) SetTool(Tool.Select);
+            else if (e.Key == Key.Delete) DeleteSelected();
+            else if (e.Key == Key.W) SetTool(Tool.Wire);
+        };
         HookCanvas();
         Opened += (_, _) => { ShowSheet(_project.Sheets[0]); FitToWindow(); };
     }
@@ -111,7 +144,7 @@ public sealed class MainWindow : Window
 
     Control BuildRibbon()
     {
-        var tabs = new TabControl { Background = Brushes.White, Padding = new Thickness(0) };
+        var tabs = _ribbonTabs;
         tabs.ItemsSource = new[]
         {
             RibbonTab("Home",
@@ -120,11 +153,12 @@ public sealed class MainWindow : Window
                 Group("View", Cmd("Fit", Icons.Fit, FitToWindow), Cmd("Zoom in", Icons.ZoomIn, () => SetZoom(_zoom * 1.25)),
                     Cmd("Zoom out", Icons.ZoomOut, () => SetZoom(_zoom / 1.25)))),
             RibbonTab("Insert",
-                Group("Components", Cmd("Device", Icons.Device, () => { }, "Placing devices by hand comes with the editor (step 4)", false),
-                    Cmd("Terminal", Icons.Terminal, () => { }, "Comes with the editor (step 4)", false),
-                    Cmd("Wire", Icons.Wire, () => { }, "Comes with the editor (step 4)", false),
-                    Cmd("Cable", Icons.Cable, () => { }, "Comes with the editor (step 4)", false)),
-                Group("Import", Cmd("DXF part", Icons.Cad, () => { }, "DXF import comes in step 4", false))),
+                Group("Edit", ToolCmd(Tool.Select, "Select", Icons.Pointer, "Select, move (drag) and delete (Del) symbols. Esc returns here."),
+                    Cmd("Delete", Icons.Delete, DeleteSelected, "Delete the selected symbol and its wires on this sheet (Del)")),
+                Group("Components", Cmd("Device", Icons.Device, () => _leftTabs.SelectedIndex = 1, "Pick a part in the Library, then click on the sheet"),
+                    ToolCmd(Tool.Wire, "Wire", Icons.Wire, "Click a pin, then another pin (W)"),
+                    Cmd("Cable", Icons.Cable, () => { }, "Cable drawing comes next", false)),
+                Group("Sheet", Cmd("New drawing", Icons.Add, AddHandDrawnSheet, "Add an empty hand-drawn wiring sheet"))),
             RibbonTab("Sheet",
                 Group("Sheets", Labeled("New sheet type", _newSheetType), Cmd("Add", Icons.Add, AddSheet), Cmd("Delete", Icons.Delete, DeleteSheet),
                     Cmd("Up", Icons.Up, () => MoveSheet(-1)), Cmd("Down", Icons.Down, () => MoveSheet(+1))),
@@ -168,7 +202,12 @@ public sealed class MainWindow : Window
     static Control Cmd(string text, string icon, Action action, string? tip = null, bool enabled = true)
     {
         var content = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center };
-        content.Children.Add(new PathIcon { Data = Geometry.Parse(icon), Width = 24, Height = 24, Foreground = enabled ? Accent : Brushes.Gray });
+        content.Children.Add(new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse(icon), Width = 24, Height = 24, Stretch = Stretch.None,
+            Stroke = enabled ? Accent : Brushes.Gray, StrokeThickness = 1.7, StrokeJoin = PenLineJoin.Round, StrokeLineCap = PenLineCap.Round,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        });
         content.Children.Add(new TextBlock { Text = text, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center });
         var b = new Button
         {
@@ -178,6 +217,13 @@ public sealed class MainWindow : Window
         if (tip is not null) ToolTip.SetTip(b, tip);
         ToolTip.SetShowOnDisabled(b, true);
         b.Click += (_, _) => action();
+        return b;
+    }
+
+    Control ToolCmd(Tool tool, string text, string icon, string tip)
+    {
+        var b = (Button)Cmd(text, icon, () => SetTool(tool), tip);
+        _toolButtons[tool] = b;
         return b;
     }
 
@@ -345,7 +391,7 @@ public sealed class MainWindow : Window
 
     // ---------------------------------------------------------------- lists
 
-    void BuildLists()
+    void BuildLists(TabItem? whereUsed = null)
     {
         _lists.ItemsSource = new[]
         {
@@ -357,7 +403,7 @@ public sealed class MainWindow : Window
                 .Select(m => $"{m.Category,-15} {m.PartNo,-22} {m.Description,-46} {m.Quantity,7:0.##} {m.Unit,-4} {m.Note}")) },
             new TabItem { Header = "Cable summary", FontSize = 13, Content = ListView(ProjectSummaries.CableList(_project)
                 .Select(c => $"{c.Tag,-8} {c.Type,-24} {c.Spec,-14} {(c.Shielded ? "shielded" : ""),-9} {c.From,-6} -> {c.To,-6} {c.LengthM,5:0.#} m")) },
-            new TabItem { Header = "Where used", FontSize = 13, Content = WhereUsedPanel() },
+            whereUsed ?? new TabItem { Header = "Where used", FontSize = 13, Content = WhereUsedPanel() },
         };
     }
 
@@ -398,6 +444,8 @@ public sealed class MainWindow : Window
     {
         if (_sheet is null) return;
         _drawing = SheetBuilder.Build(_project, _sheet);
+        _layout = _sheet.IsHandDrawn ? ManualSheet.Layout(_project, _sheet) : null;
+        if (_layout is not null) AddEditorOverlay(_drawing, _layout);
         float px = (float)_zoom;
         var info = new SKImageInfo(Math.Max(1, (int)(_drawing.Width * px)), Math.Max(1, (int)(_drawing.Height * px)));
         using var surface = SKSurface.Create(info);
@@ -450,8 +498,28 @@ public sealed class MainWindow : Window
             }
             if (_drawing is null) return;
             _dragStart = e.GetPosition(_canvasImage);
-            _dragging = _drawing.FindLabel(ToSheet(_dragStart));
-            if (_dragging is not null) _statusMsg.Text = $"Moving label '{_dragging.Value}'";
+            var at = ToSheet(_dragStart);
+            if (_layout is not null && _sheet is not null && _tool != Tool.Select)
+            {
+                if (_tool == Tool.Place) PlaceAt(at);
+                else WireClick(at);
+                return;
+            }
+            _dragging = _drawing.FindLabel(at);
+            if (_dragging is not null) { _statusMsg.Text = $"Moving label '{_dragging.Value}'"; return; }
+            if (_layout is not null)
+            {
+                _selected = _layout.SymbolAt(at);
+                _movingSymbol = _selected is not null;
+                if (_selected is not null)
+                {
+                    var dev = _project.Device(_selected);
+                    ShowDeviceProps(dev.Tag, dev.Part, dev.Location.ToString(), dev.Label);
+                    _statusMsg.Text = $"Selected {_selected}: drag to move, Del to delete";
+                }
+                else if (_sheet is not null) ShowSheetProps(_sheet);
+                Redraw();
+            }
         };
         _canvas.PointerMoved += (_, e) =>
         {
@@ -465,12 +533,31 @@ public sealed class MainWindow : Window
             var p = ToSheet(e.GetPosition(_canvasImage));
             if (p.X >= 0 && p.Y >= 0 && p.X <= _drawing.Width && p.Y <= _drawing.Height)
                 _statusCursor.Text = $"X {p.X,6:0.0}  Y {p.Y,6:0.0} mm   grid {SheetFrame.GridRef(_drawing, p)}";
-            if (_dragging is null)
+            _hover = p;
+            if (_tool != Tool.Select || _layout is not null && _layout.PinAt(p) is not null)
+            {
+                _canvasImage.Cursor = new Cursor(_tool == Tool.Wire && _layout?.PinAt(p) is not null ? StandardCursorType.Hand : StandardCursorType.Cross);
+                return;
+            }
+            if (_dragging is null && !_movingSymbol)
                 _canvasImage.Cursor = new Cursor(_drawing.FindLabel(p) is null ? StandardCursorType.Cross : StandardCursorType.SizeAll);
         };
         _canvas.PointerReleased += (_, e) =>
         {
             if (_panning) { _panning = false; return; }
+            if (_movingSymbol && _selected is not null && _sheet is not null)
+            {
+                _movingSymbol = false;
+                var to = e.GetPosition(_canvasImage);
+                double dx = Snap((to.X - _dragStart.X) / _zoom), dy = Snap(-(to.Y - _dragStart.Y) / _zoom);
+                if (dx != 0 || dy != 0)
+                {
+                    _sheet.Symbols[_selected] = _sheet.Symbols[_selected].Offset(dx, dy);
+                    _statusMsg.Text = $"Moved {_selected} by {dx:0.#}, {dy:0.#} mm; wires follow";
+                    Redraw();
+                }
+                return;
+            }
             if (_dragging?.Key is not { } key || _sheet is null) { _dragging = null; return; }
             var end = e.GetPosition(_canvasImage);
             _sheet.MoveLabel(key, (end.X - _dragStart.X) / _zoom, -(end.Y - _dragStart.Y) / _zoom);
@@ -480,12 +567,144 @@ public sealed class MainWindow : Window
         };
     }
 
+    // ---------------------------------------------------------------- editor
+
+    static double Snap(double mm, double grid = 2.5) => Math.Round(mm / grid) * grid;
+
+    void BuildLibrary()
+    {
+        _library.Items.Clear();
+        foreach (var brand in PartCatalog.All().GroupBy(e => e.Brand))
+        {
+            var b = Node(brand.Key, null, true);
+            b.FontWeight = FontWeight.SemiBold;
+            foreach (var group in brand.GroupBy(e => e.Group))
+            {
+                var g = Node(group.Key, null, true);
+                foreach (var e in group) g.Items.Add(Node($"{e.Part.PartNo}   {e.Part.Description}", e));
+                b.Items.Add(g);
+            }
+            _library.Items.Add(b);
+        }
+        var imported = _project.Parts.Where(p => p.Outline.Count > 0).ToList();
+        var proj = Node($"Imported from DXF ({imported.Count})", null, true);
+        proj.FontWeight = FontWeight.SemiBold;
+        foreach (var p in imported) proj.Items.Add(Node($"{p.PartNo}   {p.Width:0.#} x {p.Height:0.#} mm", new CatalogEntry("Imported", "DXF", p, "U")));
+        _library.Items.Add(proj);
+    }
+
+    void SetTool(Tool tool)
+    {
+        _tool = tool;
+        _wireStart = null;
+        if (tool != Tool.Place) _placing = null;
+        foreach (var (t, b) in _toolButtons) b.Background = t == tool ? PanelHeader : Brushes.Transparent;
+        _statusMsg.Text = tool switch
+        {
+            Tool.Wire => "Wire: click the first pin",
+            Tool.Place => $"Place {_placing?.Part.PartNo}: click on the sheet (Esc to stop)",
+            _ => "Select",
+        };
+        if (_sheet is not null && !_sheet.IsHandDrawn && tool != Tool.Select)
+            _statusMsg.Text += "   (this sheet is generated; use Insert > New drawing or a Free drawing sheet)";
+        Redraw();
+    }
+
+    void StartPlacing(CatalogEntry entry)
+    {
+        _placing = entry;
+        SetTool(Tool.Place);
+    }
+
+    void PlaceAt(Pt at)
+    {
+        if (_placing is null || _sheet is null) return;
+        var part = _project.Parts.FirstOrDefault(p => p.PartNo == _placing.Part.PartNo) ?? _placing.Part;
+        var dev = _project.PlaceDevice(_sheet, part, _placing.TagPrefix, new Pt(Snap(at.X), Snap(at.Y)));
+        _selected = dev.Tag;
+        _statusMsg.Text = $"Placed {dev.Tag} ({part.PartNo}). Click again to place another, Esc to stop.";
+        AfterEdit();
+    }
+
+    void WireClick(Pt at)
+    {
+        if (_layout is null || _sheet is null) return;
+        var pin = _layout.PinAt(at);
+        if (pin is null) { _statusMsg.Text = "Wire: click on a pin (the small circle at the end of a pin line)"; return; }
+        if (_wireStart is null)
+        {
+            _wireStart = pin;
+            _statusMsg.Text = $"Wire from {pin}: click the second pin";
+            Redraw();
+            return;
+        }
+        if (pin == _wireStart) return;
+        static Endpoint Ep(string k) => new(k[..k.IndexOf(':')], k[(k.IndexOf(':') + 1)..]);
+        var w = _project.DrawWire(_sheet, Ep(_wireStart), Ep(pin));
+        _statusMsg.Text = $"Wire {w.Number}: {w.From} -> {w.To} added to the wire list. Click the next pin.";
+        _wireStart = null;
+        AfterEdit();
+    }
+
+    void DeleteSelected()
+    {
+        if (_selected is null || _sheet is null || !_sheet.Symbols.ContainsKey(_selected)) return;
+        string tag = _selected;
+        _project.RemoveSymbol(_sheet, tag);
+        _selected = null;
+        _statusMsg.Text = $"Deleted {tag} and its wires on this sheet";
+        ShowSheetProps(_sheet);
+        AfterEdit();
+    }
+
+    void AfterEdit()
+    {
+        BuildTree();
+        RefreshLists();
+        Redraw();
+    }
+
+    void RefreshLists()
+    {
+        int i = _lists.SelectedIndex;
+        var keep = _lists.Items.Cast<TabItem>().Last();
+        BuildLists(keep);
+        _lists.SelectedIndex = i;
+    }
+
+    /// <summary>Selection box, wire start marker and pin markers drawn on top of the sheet while editing.</summary>
+    void AddEditorOverlay(SheetDrawing d, ManualLayout layout)
+    {
+        if (_selected is not null && layout.Boxes.TryGetValue(_selected, out var b))
+            d.Rect(b.X1 - 1.5, b.Y1 - 1.5, b.X2 + 1.5, b.Y2 + 5.5, Layers.CrossRef, 0.35);
+        if (_tool == Tool.Wire)
+            foreach (var (_, (at, _)) in layout.Pins) d.Circle(at.X, at.Y, 1.3, Layers.CrossRef, 0.25);
+        if (_wireStart is not null && layout.Pins.TryGetValue(_wireStart, out var s))
+        {
+            d.Circle(s.At.X, s.At.Y, 2.2, Layers.CrossRef, 0.5);
+            d.Line(s.At, _hover, Layers.CrossRef, 0.25);
+        }
+    }
+
+    void AddHandDrawnSheet()
+    {
+        var s = _project.AddSheet(SheetType.WiringDiagram, "Wiring (hand drawn)");
+        s.Manual = true;
+        BuildTree();
+        ShowSheet(s);
+        FitToWindow();
+        _leftTabs.SelectedIndex = 1;
+        _ribbonTabs.SelectedIndex = 1;
+        _statusMsg.Text = $"Added sheet {_project.SheetNumber(s)}. Pick a part in the Library and click on the sheet.";
+    }
+
     // ---------------------------------------------------------------- commands
 
     void AddSheet()
     {
         if (_newSheetType.SelectedItem is not SheetType type) return;
         var s = _project.AddSheet(type, $"New {type}");
+        s.Manual = type is SheetType.FreeDrawing or SheetType.WiringDiagram or SheetType.HighLevelWiring or SheetType.CablingDiagram;
         BuildTree();
         ShowSheet(s);
         _statusMsg.Text = $"Added sheet {_project.SheetNumber(s)}";
@@ -598,6 +817,52 @@ public sealed class MainWindow : Window
         SetZoom(6);
         _canvas.Offset = new Vector(900, 650);
         await Shot("zoomed-in");
+        await CaptureEditor(dir, Shot);
+    }
+
+    /// <summary>Builds a small hand-drawn sheet through the same commands the mouse uses, capturing each step.</summary>
+    public async Task CaptureEditor(string dir, Func<string, Task>? shot = null)
+    {
+        Directory.CreateDirectory(dir);
+        shot ??= async name =>
+        {
+            await Task.Delay(500);
+            using var rtb = new RenderTargetBitmap(new PixelSize((int)Bounds.Width, (int)Bounds.Height));
+            rtb.Render(this);
+            rtb.Save(Path.Combine(dir, name + ".png"));
+        };
+        await Task.Delay(300);
+        AddHandDrawnSheet();
+        await shot("editor-1-new-sheet-library");
+        CatalogEntry Entry(string partNo) => PartCatalog.All().First(e => e.Part.PartNo == partNo);
+        string Place(string partNo, double x, double y) { StartPlacing(Entry(partNo)); PlaceAt(new Pt(x, y)); return _selected!; }
+        string cp = Place("CP-2P", 50, 250), ps = Place("S8VK-G12024", 130, 250), cr = Place("RELAY-24VDC-1C", 230, 250);
+        string pb = Place("PB-22-1NO", 130, 170), pl = Place("PL-22-24V", 230, 170);
+        await shot("editor-2-placed-devices");
+        SetTool(Tool.Wire);
+        void Wire(string a, string b) { WireClick(_layout!.Pins[a].At); WireClick(_layout!.Pins[b].At); }
+        Wire($"{cp}:2", $"{ps}:L");
+        Wire($"{cp}:4", $"{ps}:N");
+        Wire($"{ps}:+V", $"{cr}:A1");
+        Wire($"{ps}:-V", $"{cr}:A2");
+        Wire($"{pb}:14", $"{pl}:X1");
+        WireClick(_layout!.Pins[$"{cr}:14"].At);
+        _hover = new Pt(262, 200);
+        Redraw();
+        await shot("editor-3-drawing-wire");
+        WireClick(_layout!.Pins[$"{pb}:13"].At);
+        SetTool(Tool.Select);
+        _selected = cr;
+        _sheet!.Symbols[cr] = _sheet.Symbols[cr].Offset(20, 10);
+        var dev = _project.Device(cr);
+        ShowDeviceProps(dev.Tag, dev.Part, dev.Location.ToString(), dev.Label);
+        _statusMsg.Text = $"Moved {cr} by 20, 10 mm; wires follow";
+        _lists.SelectedIndex = 1;
+        AfterEdit();
+        await shot("editor-4-moved-wires-follow-wire-list");
+        SetZoom(3.3);
+        _canvas.Offset = new Vector(150, 60);
+        await shot("editor-5-zoomed");
     }
 }
 
@@ -620,5 +885,6 @@ static class Icons
     public const string Up = "M12,4 L12,20 M6,10 L12,4 L18,10";
     public const string Down = "M12,4 L12,20 M6,14 L12,20 L18,14";
     public const string Reset = "M4,12 A8,8 0 1 0 7,6 M4,3 L4,9 L10,9";
+    public const string Pointer = "M5,3 L5,19 L9,15 L12,21 L15,20 L12,14 L18,14 Z";
     public const string Search = "M10,3 A7,7 0 1 1 9.99,3 Z M15,15 L21,21";
 }
