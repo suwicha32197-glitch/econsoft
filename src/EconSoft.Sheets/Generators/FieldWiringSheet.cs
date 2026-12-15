@@ -48,7 +48,7 @@ public static class FieldWiringSheet
                 d.Line(x + r - r * 0.7, deviceTop - r - r * 0.7, x + r + r * 0.7, deviceTop - r + r * 0.7, Layers.Symbols, 0.3);
                 d.Line(x + r - r * 0.7, deviceTop - r + r * 0.7, x + r + r * 0.7, deviceTop - r - r * 0.7, Layers.Symbols, 0.3);
                 d.Text(x + r, deviceTop - 2 * r - 4, dev.Label ?? dev.Part.Description, 2.2, HAlign.Center);
-                d.Text(x + r, deviceTop + 2, dev.Tag, 2.5, HAlign.Center);
+                d.Text(x + r, deviceTop + 2, dev.Tag, 2.5, HAlign.Center, key: $"tag:{dev.Tag}");
                 for (int i = 0; i < pins.Count; i++)
                     pinAt[$"{dev.Tag}:{pins[i].Name}"] = new Pt(x + (i == 0 ? 0 : 2 * r), deviceTop - r);
                 boxOf[dev.Tag] = (x, deviceTop - 2 * r, x + 2 * r, deviceTop);
@@ -57,7 +57,7 @@ public static class FieldWiringSheet
             }
             d.Rect(x, deviceTop - BoxH, x + w, deviceTop, Layers.Symbols, 0.5);
             d.Text(x + w / 2, deviceTop - BoxH + 3, dev.Label ?? dev.Part.Description, 2.2, HAlign.Center);
-            d.Text(x, deviceTop + 6, dev.Tag, 2.5);
+            d.Text(x, deviceTop + 8, dev.Tag, 2.5, key: $"tag:{dev.Tag}");
             for (int i = 0; i < pins.Count; i++)
             {
                 double px = x + 4 + PinPitch / 2 + i * PinPitch;
@@ -85,11 +85,11 @@ public static class FieldWiringSheet
             d.Circle(term.X, term.Y, 1, Layers.Symbols, 0.35);
             d.Circle(term.X, term.Y, 0.4, Layers.Symbols, 0.35);
             // Signal marking inside the panel block, terminal reference beside the wire, both vertical.
-            d.Text(term.X + 0.8, blockBottom + 2, Marking(project, panelEnd), 2.0, HAlign.Left, 90, Layers.CrossRef);
-            d.Text(term.X + 2.6, term.Y - 14, panelEnd.ToString(), 1.8, HAlign.Left, 90, Layers.CrossRef);
+            d.TextBesideVertical(term.X, blockBottom + 2, Marking(project, panelEnd), 2.0, Layers.CrossRef, $"mark:{panelEnd}");
+            d.TextBesideVertical(term.X, term.Y - 16, panelEnd.ToString(), 1.8, Layers.CrossRef, $"ref:{panelEnd}");
             d.Line(term, pin, Layers.Wires, 0.35);
             if (!string.IsNullOrEmpty(w.Colour))
-                d.Text(pin.X + 1.2, pin.Y + 3.5, w.Colour.ToUpperInvariant(), 2.0, HAlign.Left, 90);
+                d.TextBesideVertical(pin.X, pin.Y + 4, w.Colour.ToUpperInvariant(), 2.0, Layers.Text, $"colour:{fieldEnd}");
         }
 
         // Cables: shield ellipse (drawn as a flat oval) around their conductors plus a spec label.
@@ -104,10 +104,10 @@ public static class FieldWiringSheet
             Oval(d, cx, cy, rx, 1.6);
             double lx = cx - rx - 30, ly = cy + 8;
             d.Rect(lx, ly, lx + 24, ly + 9, Layers.Symbols, 0.25);
-            d.Text(lx + 1.5, ly + 5, cable.Type, 2.0);
+            d.Text(lx + 1.5, ly + 5, cable.Type, 2.0, key: $"cable:{cable.Tag}:type");
             string spec = string.IsNullOrEmpty(cable.CoreSize) ? $"{cable.Cores}C" : $"{cable.Cores}x{cable.CoreSize.Replace(" mm²", "")}";
-            d.Text(lx + 1.5, ly + 1.5, spec, 2.0);
-            d.Text(lx, ly + 11, cable.Tag, 2.0);
+            d.Text(lx + 1.5, ly + 1.5, spec, 2.0, key: $"cable:{cable.Tag}:spec");
+            d.Text(lx, ly + 11, cable.Tag, 2.0, key: $"cable:{cable.Tag}");
             d.Line(new Pt(lx + 24, ly + 4.5), new Pt(cx - rx * 0.6, cy + 0.8), Layers.Symbols, 0.18);
         }
 
@@ -125,7 +125,7 @@ public static class FieldWiringSheet
             d.Line(pa[^1], new Pt(pa[^1].X, cy), Layers.Wires);
             d.Line(new Pt(pa[^1].X, cy), new Pt(pb[^1].X, cy), Layers.Wires);
             d.Line(new Pt(pb[^1].X, cy), pb[^1], Layers.Wires);
-            d.Text((pa[^1].X + pb[^1].X) / 2, cy + 0.8, w.Number, 1.8, HAlign.Center);
+            d.Text((pa[^1].X + pb[^1].X) / 2, cy + 0.8, w.Number, 1.8, HAlign.Center, key: $"wire:{w.Number}");
         }
     }
 

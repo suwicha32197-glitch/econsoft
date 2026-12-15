@@ -24,7 +24,17 @@ public static class SheetBuilder
             case SheetType.CableList: ListSheets.DrawCableList(d, project); break;
             case SheetType.FreeDrawing: break;
         }
+        ApplyLabelOffsets(d, sheet);
         return d;
+    }
+
+    /// <summary>Moves labels the engineer dragged; everything else stays where the generator put it.</summary>
+    static void ApplyLabelOffsets(SheetDrawing d, Sheet sheet)
+    {
+        if (sheet.LabelOffsets.Count == 0) return;
+        for (int i = 0; i < d.Items.Count; i++)
+            if (d.Items[i] is TextP { Key: { } key } t && sheet.LabelOffsets.TryGetValue(key, out var off))
+                d.Items[i] = t with { At = t.At.Offset(off.Dx, off.Dy) };
     }
 
     public static IReadOnlyList<SheetDrawing> BuildAll(Project project) =>
@@ -38,6 +48,10 @@ internal static class Draw
     public static double Table(SheetDrawing d, double x, double yTop, double[] widths, string[] header, IEnumerable<string[]> rows,
         double rowH = 6, double textH = 2.5, int maxRows = int.MaxValue)
     {
+        // Shrink columns proportionally when the table is wider than the drawing area.
+        var (_, _, areaX2, _) = SheetFrame.DrawingArea(d);
+        double maxW = areaX2 - x - 2;
+        if (widths.Sum() > maxW) widths = widths.Select(w => w * maxW / widths.Sum()).ToArray();
         double total = widths.Sum();
         var all = rows.ToList();
         int shown = Math.Min(all.Count, maxRows);

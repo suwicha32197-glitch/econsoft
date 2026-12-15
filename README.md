@@ -29,6 +29,14 @@ project data and generates the drawing set from it:
 Outputs: multi-page PDF, DXF (one file per sheet and one file with all sheets),
 Excel workbook with the Material list, wire list, Material summary and cable summary.
 
+## Engineer controls in the prototype
+
+- **Title block position:** bottom (default), top, left or right, set for the project and
+  overridable per sheet. Drawing area, grid bands and cross-reference grid adapt.
+- **Movable labels:** device tags, wire numbers, wire colours, cable labels and cross-references can
+  be dragged in the app; the offset is kept when the sheet is regenerated. "Reset label positions"
+  puts them back.
+
 ## Layout
 
 ```
@@ -54,7 +62,7 @@ dotnet test
 # Desktop app (Windows / macOS / Linux)
 dotnet run --project src/EconSoft.App
 
-# Export the sample drawing set to ./out (add --png for previews)
+# Export the sample drawing set to ./out (add --png for previews, --title-side left|right|top|bottom)
 dotnet run --project src/EconSoft.Cli -- export-sample out --png
 ```
 

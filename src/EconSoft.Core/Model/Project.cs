@@ -46,6 +46,8 @@ public sealed class Project
     public string Name { get; set; } = "";
     public SymbolStandard Standard { get; set; } = SymbolStandard.Iec60617;
     public TitleBlockInfo TitleBlock { get; } = new();
+    /// <summary>Default title block position for every sheet; a sheet can override it.</summary>
+    public EconSoft.Core.Drawing.TitleBlockSide TitleBlockSide { get; set; } = EconSoft.Core.Drawing.TitleBlockSide.Bottom;
 
     public Enclosure Enclosure { get; set; } = new();
     public List<Part> Parts { get; } = [];

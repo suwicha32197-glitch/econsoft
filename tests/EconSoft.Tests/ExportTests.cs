@@ -82,3 +82,89 @@ public class ExportTests : IDisposable
         Assert.Equal(p.Wires.Count + 1, wb.Worksheet("Wire list").LastRowUsed()!.RowNumber());
     }
 }
+
+public class LabelTests
+{
+    static bool Crosses((double X1, double Y1, double X2, double Y2) r, LineP l)
+    {
+        // Wires are orthogonal: check a vertical or horizontal segment against the box.
+        double minX = Math.Min(l.A.X, l.B.X), maxX = Math.Max(l.A.X, l.B.X);
+        double minY = Math.Min(l.A.Y, l.B.Y), maxY = Math.Max(l.A.Y, l.B.Y);
+        return minX < r.X2 && maxX > r.X1 && minY < r.Y2 && maxY > r.Y1;
+    }
+
+    [Fact]
+    public void Colour_and_reference_labels_do_not_sit_on_wires()
+    {
+        var p = SampleProjects.Parameter2024();
+        var sheet = SheetBuilder.Build(p, p.Sheets.Single(s => s.Title == "External Connection"));
+        var wires = sheet.Items.OfType<LineP>().Where(l => l.Layer == Layers.Wires).ToList();
+        var labels = sheet.Items.OfType<TextP>().Where(t => t.Key is { } k && (k.StartsWith("colour:") || k.StartsWith("ref:"))).ToList();
+
+        Assert.NotEmpty(labels);
+        foreach (var t in labels)
+            Assert.DoesNotContain(wires, w => Crosses(t.Bounds(), w));
+    }
+
+    [Fact]
+    public void Moved_label_keeps_its_offset_when_the_sheet_is_rebuilt()
+    {
+        var p = SampleProjects.Parameter2024();
+        var sheet = p.Sheets.Single(s => s.Title == "External Connection");
+        var before = SheetBuilder.Build(p, sheet).Items.OfType<TextP>().Single(t => t.Key == "colour:FM1:+");
+
+        sheet.MoveLabel("colour:FM1:+", 5, -2);
+        var after = SheetBuilder.Build(p, sheet).Items.OfType<TextP>().Single(t => t.Key == "colour:FM1:+");
+
+        Assert.Equal(before.At.X + 5, after.At.X, 6);
+        Assert.Equal(before.At.Y - 2, after.At.Y, 6);
+    }
+
+    [Fact]
+    public void Find_label_picks_the_text_under_the_cursor()
+    {
+        var p = SampleProjects.Parameter2024();
+        var d = SheetBuilder.Build(p, p.Sheets.Single(s => s.Title == "External Connection"));
+        var label = d.Items.OfType<TextP>().Single(t => t.Key == "colour:FM1:+");
+        var (x1, y1, x2, y2) = label.Bounds();
+
+        Assert.Equal("colour:FM1:+", d.FindLabel(new Pt((x1 + x2) / 2, (y1 + y2) / 2))?.Key);
+    }
+}
+
+public class TitleBlockTests
+{
+    [Theory]
+    [InlineData(TitleBlockSide.Bottom)]
+    [InlineData(TitleBlockSide.Top)]
+    [InlineData(TitleBlockSide.Left)]
+    [InlineData(TitleBlockSide.Right)]
+    public void Title_block_docks_on_any_side_and_stays_out_of_the_drawing_area(TitleBlockSide side)
+    {
+        var p = SampleProjects.Parameter2024();
+        p.TitleBlockSide = side;
+        foreach (var sheet in SheetBuilder.BuildAll(p))
+        {
+            Assert.Equal(side, sheet.TitleSide);
+            var (x1, y1, x2, y2) = SheetFrame.DrawingArea(sheet);
+            var tb = sheet.Items.Where(i => i.Layer == Layers.TitleBlock).ToList();
+            Assert.NotEmpty(tb);
+            foreach (var t in tb.OfType<TextP>())
+            {
+                Assert.InRange(t.At.X, 0, sheet.Width);
+                Assert.InRange(t.At.Y, 0, sheet.Height);
+                bool inside = t.At.X > x1 + 0.1 && t.At.X < x2 - 0.1 && t.At.Y > y1 + 0.1 && t.At.Y < y2 - 0.1;
+                Assert.False(inside, $"title block text '{t.Value}' is inside the drawing area on {side}");
+            }
+        }
+    }
+
+    [Fact]
+    public void A_sheet_can_override_the_project_title_block_side()
+    {
+        var p = SampleProjects.Parameter2024();
+        p.Sheets[2].TitleBlockSide = TitleBlockSide.Right;
+        Assert.Equal(TitleBlockSide.Right, SheetBuilder.Build(p, p.Sheets[2]).TitleSide);
+        Assert.Equal(TitleBlockSide.Bottom, SheetBuilder.Build(p, p.Sheets[1]).TitleSide);
+    }
+}

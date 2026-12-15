@@ -86,7 +86,7 @@ public static class PanelLayoutSheet
         {
             d.Circle(x + w / 2, y + w / 2, w / 2, Layers.Symbols, 0.35);
             d.Circle(x + w / 2, y + w / 2, w * 0.35, Layers.Symbols, 0.25);
-            d.Text(x + w / 2, y + w + 1, dev.Tag, 2.0, HAlign.Center);
+            d.Text(x + w / 2, y + w + 1, dev.Tag, 2.0, HAlign.Center, key: $"tag:{dev.Tag}");
             return;
         }
         DrawFootprint(d, dev.Tag, x, y, w, h);
@@ -98,8 +98,8 @@ public static class PanelLayoutSheet
         const double th = 2.5;
         // Narrow parts (PLC cards) get their tag written vertically inside the outline.
         if (tag.Length * th * 0.9 > w + 2)
-            d.Text(x + w / 2 + th / 2, y + 2, tag, Math.Min(th, w * 0.6), HAlign.Left, 90);
+            d.Text(x + w / 2 + th / 2, y + 2, tag, Math.Min(th, w * 0.6), HAlign.Left, 90, key: $"tag:{tag}");
         else
-            d.Text(x + w / 2, y + h + 1, tag, th, HAlign.Center);
+            d.Text(x + w / 2, y + h + 1, tag, th, HAlign.Center, key: $"tag:{tag}");
     }
 }

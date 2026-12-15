@@ -3,11 +3,11 @@ using EconSoft.Interop;
 using EconSoft.Library.Samples;
 using EconSoft.Sheets;
 
-// Usage: econsoft export-sample [outputDir] [--png]
+// Usage: econsoft export-sample [outputDir] [--png] [--title-side bottom|top|left|right]
 // Builds the 2024-Parameter sample project and writes PDF, DXF (all sheets + one per sheet) and Excel lists.
 if (args.Length == 0 || args[0] != "export-sample")
 {
-    Console.WriteLine("Usage: econsoft export-sample [outputDir] [--png]");
+    Console.WriteLine("Usage: econsoft export-sample [outputDir] [--png] [--title-side bottom|top|left|right]");
     return 1;
 }
 
@@ -16,6 +16,9 @@ bool png = args.Contains("--png");
 Directory.CreateDirectory(outDir);
 
 var project = SampleProjects.Parameter2024();
+int sideArg = Array.IndexOf(args, "--title-side");
+if (sideArg > 0 && sideArg + 1 < args.Length)
+    project.TitleBlockSide = Enum.Parse<EconSoft.Core.Drawing.TitleBlockSide>(args[sideArg + 1], ignoreCase: true);
 var sheets = SheetBuilder.BuildAll(project);
 
 PdfExporter.Export(sheets, Path.Combine(outDir, $"{project.Name}.pdf"), project.Name);

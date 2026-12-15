@@ -63,7 +63,7 @@ public static class WiringSheet
         d.Line(x, yTop - 8, x + w, yTop - 8, Layers.Symbols, 0.25);
         d.Text(x + w / 2, yTop + 5, dev.Label ?? dev.Part.Description, 3, HAlign.Center);
         d.Text(x + w / 2, yTop - 5.5, dev.Part.PartNo, 2.5, HAlign.Center);
-        d.Text(x, yTop + 1.5, dev.Tag, 2.5);
+        d.Text(x, yTop + 1.5, dev.Tag, 2.5, key: $"tag:{dev.Tag}");
         for (int i = 0; i < list.Count; i++)
         {
             double py = yTop - 14 - rowH * i;
@@ -84,7 +84,7 @@ public static class WiringSheet
         double h = Math.Max(22, 12 + rows * PinPitch);
         d.Rect(x, yTop - h, x + BoxW, yTop, Layers.Symbols, 0.5);
         _boxes!.Add((x, yTop - h, x + BoxW, yTop));
-        d.Text(x, yTop + 1.5, dev.Tag, 2.8);
+        d.Text(x, yTop + 1.5, dev.Tag, 2.8, key: $"tag:{dev.Tag}");
         d.Text(x + BoxW / 2, yTop - h + 6, dev.Part.PartNo, 2.3, HAlign.Center);
         d.Text(x + BoxW / 2, yTop - h + 2.5, Trim(dev.Label ?? dev.Part.Description, 26), 1.8, HAlign.Center);
 
@@ -112,7 +112,7 @@ public static class WiringSheet
         void Label(Pt at, int dir, string pinKey, string number)
         {
             if (!labelled.Add((pinKey, number))) return;
-            d.Text(at.X + dir * (Stub / 2 + 3), at.Y + 0.8, number, 1.8, dir < 0 ? HAlign.Right : HAlign.Left);
+            d.Text(at.X + dir * (Stub / 2 + 3), at.Y + 0.8, number, 1.8, dir < 0 ? HAlign.Right : HAlign.Left, key: $"wire:{pinKey}:{number}");
         }
 
         foreach (var w in project.Wires)
@@ -159,9 +159,9 @@ public static class WiringSheet
                     // Cards: straight run to the right, terminal marker, cross-reference.
                     var end = here.At.Offset(40, 0);
                     d.Line(here.At, end, Layers.Wires);
-                    d.Text(here.At.X + 20, here.At.Y + 0.8, w.Number, 1.8, HAlign.Center);
+                    d.Text(here.At.X + 20, here.At.Y + 0.8, w.Number, 1.8, HAlign.Center, key: $"wire:{key}:{w.Number}");
                     d.Circle(end.X + 1, end.Y, 1, Layers.Symbols);
-                    d.Text(end.X + 3, end.Y - 0.9, text, 2.0, layer: Layers.CrossRef);
+                    d.Text(end.X + 3, end.Y - 0.9, text, 2.0, layer: Layers.CrossRef, key: $"xref:{key}");
                 }
                 else
                 {
@@ -172,7 +172,7 @@ public static class WiringSheet
                     d.Line(s1, new Pt(s1.X, ey), Layers.Wires);
                     d.Line(new Pt(s1.X - 1, ey + 2), new Pt(s1.X, ey), Layers.Wires);
                     d.Line(new Pt(s1.X + 1, ey + 2), new Pt(s1.X, ey), Layers.Wires);
-                    d.Text(s1.X, ey - 3, text, 1.8, HAlign.Center, layer: Layers.CrossRef);
+                    d.Text(s1.X, ey - 3, text, 1.8, HAlign.Center, layer: Layers.CrossRef, key: $"xref:{key}");
                     Label(here.At, here.Dir, key, w.Number);
                     offLane++;
                 }

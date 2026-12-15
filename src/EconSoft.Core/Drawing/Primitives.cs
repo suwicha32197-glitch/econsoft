@@ -24,6 +24,9 @@ public static class Layers
 
 public enum HAlign { Left, Center, Right }
 
+/// <summary>Which edge of the sheet the title block is docked to.</summary>
+public enum TitleBlockSide { Bottom, Top, Left, Right }
+
 public abstract record Primitive(string Layer);
 
 public sealed record LineP(Pt A, Pt B, string Layer, double Weight = 0.25) : Primitive(Layer);
@@ -32,9 +35,23 @@ public sealed record RectP(Pt Min, Pt Max, string Layer, double Weight = 0.25) :
 
 public sealed record CircleP(Pt Center, double Radius, string Layer, double Weight = 0.25) : Primitive(Layer);
 
-/// <summary>Text anchored at its baseline. Height in mm. Rotation in degrees counter-clockwise.</summary>
-public sealed record TextP(Pt At, string Value, double Height, string Layer, HAlign Align = HAlign.Left, double Rotation = 0)
-    : Primitive(Layer);
+/// <summary>
+/// Text anchored at its baseline. Height in mm. Rotation in degrees counter-clockwise.
+/// Key identifies a movable label (e.g. "wire:OUT00"); the engineer's offset for it is stored on the sheet.
+/// </summary>
+public sealed record TextP(Pt At, string Value, double Height, string Layer, HAlign Align = HAlign.Left, double Rotation = 0,
+    string? Key = null) : Primitive(Layer)
+{
+    /// <summary>Approximate outline of the text on the sheet (mm), for picking and overlap checks.</summary>
+    public (double X1, double Y1, double X2, double Y2) Bounds()
+    {
+        double len = Value.Length * Height * 0.8;
+        double start = Align switch { HAlign.Center => -len / 2, HAlign.Right => -len, _ => 0 };
+        if (Math.Abs(Rotation - 90) < 0.01)
+            return (At.X - Height, At.Y + start, At.X, At.Y + start + len);
+        return (At.X + start, At.Y, At.X + start + len, At.Y + Height);
+    }
+}
 
 /// <summary>A linear dimension between two points, text showing the real length in mm.</summary>
 public sealed record DimP(Pt A, Pt B, double Offset, string Label, string Layer = Layers.Dimensions) : Primitive(Layer)
@@ -76,6 +93,7 @@ public sealed class SheetDrawing(double width, double height, string title)
     public double Width { get; } = width;
     public double Height { get; } = height;
     public string Title { get; } = title;
+    public TitleBlockSide TitleSide { get; set; } = TitleBlockSide.Bottom;
     public List<Primitive> Items { get; } = [];
 
     public void Line(Pt a, Pt b, string layer, double weight = 0.25) => Items.Add(new LineP(a, b, layer, weight));
@@ -85,7 +103,24 @@ public sealed class SheetDrawing(double width, double height, string title)
         Items.Add(new RectP(new(Math.Min(x1, x2), Math.Min(y1, y2)), new(Math.Max(x1, x2), Math.Max(y1, y2)), layer, weight));
     public void Circle(double x, double y, double r, string layer, double weight = 0.25) =>
         Items.Add(new CircleP(new(x, y), r, layer, weight));
-    public void Text(double x, double y, string value, double height, HAlign align = HAlign.Left, double rotation = 0, string layer = Layers.Text) =>
-        Items.Add(new TextP(new(x, y), value, height, layer, align, rotation));
+    public void Text(double x, double y, string value, double height, HAlign align = HAlign.Left, double rotation = 0,
+        string layer = Layers.Text, string? key = null) =>
+        Items.Add(new TextP(new(x, y), value, height, layer, align, rotation, key));
+
+    /// <summary>
+    /// Text running vertically beside a vertical line at lineX, on its right, never touching it.
+    /// (Rotated text extends to the left of its baseline, so the baseline sits gap + height to the right.)
+    /// </summary>
+    public void TextBesideVertical(double lineX, double y, string value, double height, string layer = Layers.Text,
+        string? key = null, double gap = 0.8) =>
+        Items.Add(new TextP(new(lineX + gap + height, y), value, height, layer, HAlign.Left, 90, key));
+
+    /// <summary>The movable label under a point (mm), if any, with a small tolerance.</summary>
+    public TextP? FindLabel(Pt p, double tol = 1.0) =>
+        Items.OfType<TextP>().Where(t => t.Key is not null).LastOrDefault(t =>
+        {
+            var (x1, y1, x2, y2) = t.Bounds();
+            return p.X >= x1 - tol && p.X <= x2 + tol && p.Y >= y1 - tol && p.Y <= y2 + tol;
+        });
     public void Dim(Pt a, Pt b, double offset, string label) => Items.Add(new DimP(a, b, offset, label));
 }

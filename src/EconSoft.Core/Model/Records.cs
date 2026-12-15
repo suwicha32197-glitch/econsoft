@@ -76,6 +76,16 @@ public sealed class Sheet(SheetType type, string title)
     /// <summary>Devices this sheet shows (used by wiring and cabling sheets and for cross-references).</summary>
     public List<string> DeviceTags { get; } = [];
     public string Revision { get; set; } = "";
+    /// <summary>Title block position for this sheet only; null = use the project setting.</summary>
+    public EconSoft.Core.Drawing.TitleBlockSide? TitleBlockSide { get; set; }
+    /// <summary>Label positions moved by the engineer: label key -> offset in mm. Kept when the sheet is regenerated.</summary>
+    public Dictionary<string, (double Dx, double Dy)> LabelOffsets { get; } = [];
+
+    public void MoveLabel(string key, double dx, double dy)
+    {
+        var (x, y) = LabelOffsets.GetValueOrDefault(key);
+        LabelOffsets[key] = (x + dx, y + dy);
+    }
 }
 
 /// <summary>A Material line with no drawing symbol (ducts, DIN rail, wire by length).</summary>

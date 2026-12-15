@@ -6,6 +6,8 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Themes.Fluent;
+using Avalonia.Input;
+using EconSoft.Core.Drawing;
 using EconSoft.Core.Model;
 using EconSoft.Interop;
 using EconSoft.Library.Samples;
@@ -47,6 +49,9 @@ public sealed class MainWindow : Window
     readonly TextBlock _status = new() { Margin = new Thickness(8, 4) };
     readonly TextBox _whereUsedInput = new() { PlaceholderText = "Tag, e.g. PS1", Width = 140 };
     readonly TextBlock _whereUsedResult = new() { TextWrapping = TextWrapping.Wrap };
+    SheetDrawing? _drawing;
+    TextP? _dragging;
+    Point _dragStart;
 
     public MainWindow(Project project)
     {
@@ -66,6 +71,48 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(Button("Export Excel lists", ExportExcel));
         toolbar.Children.Add(new TextBlock { Text = "Zoom", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) });
         toolbar.Children.Add(_zoom);
+        var side = new ComboBox
+        {
+            ItemsSource = Enum.GetValues<TitleBlockSide>(),
+            SelectedItem = project.TitleBlockSide,
+        };
+        side.SelectionChanged += (_, _) =>
+        {
+            if (side.SelectedItem is TitleBlockSide s) { _project.TitleBlockSide = s; ShowSheet(); }
+        };
+        toolbar.Children.Add(new TextBlock { Text = "Title block", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) });
+        toolbar.Children.Add(side);
+        toolbar.Children.Add(Button("Reset label positions", () =>
+        {
+            if (_sheets.SelectedIndex >= 0) _project.Sheets[_sheets.SelectedIndex].LabelOffsets.Clear();
+            ShowSheet();
+            return Task.CompletedTask;
+        }));
+
+        // Drag any label (tags, wire numbers, colours, cross-references) to a clearer spot.
+        _preview.Cursor = new Cursor(StandardCursorType.Arrow);
+        _preview.PointerPressed += (_, e) =>
+        {
+            if (_drawing is null) return;
+            _dragStart = e.GetPosition(_preview);
+            _dragging = _drawing.FindLabel(ToSheet(_dragStart));
+            if (_dragging is not null) _status.Text = $"Moving label '{_dragging.Value}'. Release to place it.";
+        };
+        _preview.PointerMoved += (_, e) =>
+        {
+            if (_dragging is null && _drawing is not null)
+                _preview.Cursor = new Cursor(_drawing.FindLabel(ToSheet(e.GetPosition(_preview))) is null
+                    ? StandardCursorType.Arrow : StandardCursorType.SizeAll);
+        };
+        _preview.PointerReleased += (_, e) =>
+        {
+            if (_dragging?.Key is not { } key || _sheets.SelectedIndex < 0) { _dragging = null; return; }
+            var end = e.GetPosition(_preview);
+            double scale = _zoom.Value;
+            _project.Sheets[_sheets.SelectedIndex].MoveLabel(key, (end.X - _dragStart.X) / scale, -(end.Y - _dragStart.Y) / scale);
+            _dragging = null;
+            ShowSheet();
+        };
 
         var lists = new TabControl
         {
@@ -139,6 +186,7 @@ public sealed class MainWindow : Window
         if (_sheets.SelectedIndex < 0) return;
         var sheet = _project.Sheets[_sheets.SelectedIndex];
         var drawing = SheetBuilder.Build(_project, sheet);
+        _drawing = drawing;
         float pxPerMm = (float)_zoom.Value;
 
         var info = new SKImageInfo((int)(drawing.Width * pxPerMm), (int)(drawing.Height * pxPerMm));
@@ -153,6 +201,9 @@ public sealed class MainWindow : Window
         _preview.Height = info.Height;
         _status.Text = $"Sheet {_project.SheetNumber(sheet)} of {_project.Sheets.Count}: {sheet.Title}  |  {sheet.Size}  |  {drawing.Items.Count} objects";
     }
+
+    /// <summary>Preview pixels (Y down) to sheet mm (Y up).</summary>
+    Pt ToSheet(Point p) => new(p.X / _zoom.Value, (_drawing?.Height ?? 0) - p.Y / _zoom.Value);
 
     async Task<string?> PickFolder()
     {
