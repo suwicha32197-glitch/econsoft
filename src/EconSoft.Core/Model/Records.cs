@@ -78,6 +78,8 @@ public sealed class Sheet(SheetType type, string title)
     public string Revision { get; set; } = "";
     /// <summary>Title block position for this sheet only; null = use the project setting.</summary>
     public EconSoft.Core.Drawing.TitleBlockSide? TitleBlockSide { get; set; }
+    /// <summary>Title block text direction for this sheet only; null = use the project setting.</summary>
+    public EconSoft.Core.Drawing.TitleTextDirection? TitleTextDirection { get; set; }
     /// <summary>Label positions moved by the engineer: label key -> offset in mm. Kept when the sheet is regenerated.</summary>
     public Dictionary<string, (double Dx, double Dy)> LabelOffsets { get; } = [];
 

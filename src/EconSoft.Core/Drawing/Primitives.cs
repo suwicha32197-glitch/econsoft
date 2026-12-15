@@ -27,6 +27,13 @@ public enum HAlign { Left, Center, Right }
 /// <summary>Which edge of the sheet the title block is docked to.</summary>
 public enum TitleBlockSide { Bottom, Top, Left, Right }
 
+/// <summary>
+/// Reading direction of the title block text.
+/// Normal: left-to-right at the top or bottom, bottom-to-top on the left or right side.
+/// Flipped: turned 180 degrees from Normal (upside down at the top or bottom, top-to-bottom on the sides).
+/// </summary>
+public enum TitleTextDirection { Normal, Flipped }
+
 public abstract record Primitive(string Layer);
 
 public sealed record LineP(Pt A, Pt B, string Layer, double Weight = 0.25) : Primitive(Layer);
@@ -94,6 +101,7 @@ public sealed class SheetDrawing(double width, double height, string title)
     public double Height { get; } = height;
     public string Title { get; } = title;
     public TitleBlockSide TitleSide { get; set; } = TitleBlockSide.Bottom;
+    public TitleTextDirection TitleDirection { get; set; } = TitleTextDirection.Normal;
     public List<Primitive> Items { get; } = [];
 
     public void Line(Pt a, Pt b, string layer, double weight = 0.25) => Items.Add(new LineP(a, b, layer, weight));

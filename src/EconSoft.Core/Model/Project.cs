@@ -48,6 +48,8 @@ public sealed class Project
     public TitleBlockInfo TitleBlock { get; } = new();
     /// <summary>Default title block position for every sheet; a sheet can override it.</summary>
     public EconSoft.Core.Drawing.TitleBlockSide TitleBlockSide { get; set; } = EconSoft.Core.Drawing.TitleBlockSide.Bottom;
+    /// <summary>Default reading direction of the title block text; a sheet can override it.</summary>
+    public EconSoft.Core.Drawing.TitleTextDirection TitleTextDirection { get; set; } = EconSoft.Core.Drawing.TitleTextDirection.Normal;
 
     public Enclosure Enclosure { get; set; } = new();
     public List<Part> Parts { get; } = [];

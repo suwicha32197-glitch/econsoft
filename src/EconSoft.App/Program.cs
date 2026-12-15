@@ -80,8 +80,20 @@ public sealed class MainWindow : Window
         {
             if (side.SelectedItem is TitleBlockSide s) { _project.TitleBlockSide = s; ShowSheet(); }
         };
+        var direction = new ComboBox
+        {
+            ItemsSource = new[] { "Text: normal", "Text: flipped" },
+            SelectedIndex = (int)project.TitleTextDirection,
+        };
+        direction.SelectionChanged += (_, _) =>
+        {
+            _project.TitleTextDirection = (TitleTextDirection)Math.Max(0, direction.SelectedIndex);
+            ShowSheet();
+        };
+        ToolTip.SetTip(direction, "Normal: left-to-right at top/bottom, bottom-to-top on the sides. Flipped: the opposite way.");
         toolbar.Children.Add(new TextBlock { Text = "Title block", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) });
         toolbar.Children.Add(side);
+        toolbar.Children.Add(direction);
         toolbar.Children.Add(Button("Reset label positions", () =>
         {
             if (_sheets.SelectedIndex >= 0) _project.Sheets[_sheets.SelectedIndex].LabelOffsets.Clear();

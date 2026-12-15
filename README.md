@@ -33,6 +33,8 @@ Excel workbook with the Material list, wire list, Material summary and cable sum
 
 - **Title block position:** bottom (default), top, left or right, set for the project and
   overridable per sheet. Drawing area, grid bands and cross-reference grid adapt.
+- **Title block text direction:** normal (left-to-right; bottom-to-top on the sides) or flipped
+  (upside down; top-to-bottom on the sides), project setting with per-sheet override.
 - **Movable labels:** device tags, wire numbers, wire colours, cable labels and cross-references can
   be dragged in the app; the offset is kept when the sheet is regenerated. "Reset label positions"
   puts them back.
@@ -62,7 +64,7 @@ dotnet test
 # Desktop app (Windows / macOS / Linux)
 dotnet run --project src/EconSoft.App
 
-# Export the sample drawing set to ./out (add --png for previews, --title-side left|right|top|bottom)
+# Export the sample drawing set to ./out (add --png for previews, --title-side left|right|top|bottom, --title-text normal|flipped)
 dotnet run --project src/EconSoft.Cli -- export-sample out --png
 ```
 

@@ -159,6 +159,26 @@ public class TitleBlockTests
         }
     }
 
+    [Theory]
+    [InlineData(TitleBlockSide.Bottom, TitleTextDirection.Normal, 0)]
+    [InlineData(TitleBlockSide.Bottom, TitleTextDirection.Flipped, 180)]
+    [InlineData(TitleBlockSide.Top, TitleTextDirection.Flipped, 180)]
+    [InlineData(TitleBlockSide.Left, TitleTextDirection.Normal, 90)]
+    [InlineData(TitleBlockSide.Left, TitleTextDirection.Flipped, 270)]
+    [InlineData(TitleBlockSide.Right, TitleTextDirection.Normal, 90)]
+    [InlineData(TitleBlockSide.Right, TitleTextDirection.Flipped, 270)]
+    public void Title_text_direction_sets_the_reading_angle(TitleBlockSide side, TitleTextDirection dir, double angle)
+    {
+        var p = SampleProjects.Parameter2024();
+        p.TitleBlockSide = side;
+        p.TitleTextDirection = dir;
+        var sheet = SheetBuilder.Build(p, p.Sheets[0]);
+        var sheetNo = sheet.Items.OfType<TextP>().Single(t => t.Layer == Layers.TitleBlock && t.Value.StartsWith("Sheet No."));
+        Assert.Equal(angle, sheetNo.Rotation);
+        var (x1, y1, x2, y2) = SheetFrame.DrawingArea(sheet);
+        Assert.False(sheetNo.At.X > x1 && sheetNo.At.X < x2 && sheetNo.At.Y > y1 && sheetNo.At.Y < y2);
+    }
+
     [Fact]
     public void A_sheet_can_override_the_project_title_block_side()
     {

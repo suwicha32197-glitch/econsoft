@@ -44,7 +44,11 @@ public static class SheetFrame
     public static SheetDrawing Create(Project project, Sheet sheet)
     {
         var (w, h) = PaperSize(sheet.Size);
-        var d = new SheetDrawing(w, h, sheet.Title) { TitleSide = sheet.TitleBlockSide ?? project.TitleBlockSide };
+        var d = new SheetDrawing(w, h, sheet.Title)
+        {
+            TitleSide = sheet.TitleBlockSide ?? project.TitleBlockSide,
+            TitleDirection = sheet.TitleTextDirection ?? project.TitleTextDirection,
+        };
         DrawBorderAndGrid(d);
         DrawTitleBlock(d, project, sheet);
         return d;
@@ -105,18 +109,22 @@ public static class SheetFrame
         var local = new SheetDrawing(length + 2 * Margin, TitleHeight + 2 * Margin, sheet.Title);
         DrawTitleBlockLocal(local, project, sheet);
 
+        // Block rotation: 0 or 180 at the top/bottom, 90 (reads bottom-to-top) or 270 (top-to-bottom) on the sides.
+        double rot = (vertical ? 90 : 0) + (d.TitleDirection == TitleTextDirection.Flipped ? 180 : 0);
+        double baseX = d.TitleSide == TitleBlockSide.Right ? d.Width - Margin - TitleHeight : Margin;
+        double baseY = d.TitleSide == TitleBlockSide.Top ? d.Height - Margin - TitleHeight : Margin;
+
         Pt Map(Pt p)
         {
             double u = p.X - Margin, v = p.Y - Margin;
-            return d.TitleSide switch
+            return rot switch
             {
-                TitleBlockSide.Top => new(Margin + u, d.Height - Margin - TitleHeight + v),
-                TitleBlockSide.Left => new(Margin + TitleHeight - v, Margin + u),
-                TitleBlockSide.Right => new(d.Width - Margin - v, Margin + u),
-                _ => new(Margin + u, Margin + v),
+                90 => new(baseX + TitleHeight - v, Margin + u),
+                180 => new(Margin + length - u, baseY + TitleHeight - v),
+                270 => new(baseX + v, Margin + length - u),
+                _ => new(Margin + u, baseY + v),
             };
         }
-        double rot = vertical ? 90 : 0;
         foreach (var item in local.Items)
         {
             d.Items.Add(item switch
@@ -124,7 +132,7 @@ public static class SheetFrame
                 LineP l => l with { A = Map(l.A), B = Map(l.B) },
                 RectP r => Rect(Map(r.Min), Map(r.Max), r),
                 CircleP c => c with { Center = Map(c.Center) },
-                TextP t => t with { At = Map(t.At), Rotation = t.Rotation + rot },
+                TextP t => t with { At = Map(t.At), Rotation = (t.Rotation + rot) % 360 },
                 _ => item,
             });
         }
