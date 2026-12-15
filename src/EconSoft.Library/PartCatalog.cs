@@ -34,7 +34,7 @@ public static class PartCatalog
 
     /// <summary>Tag prefix for a part that is not in the catalog (imported or custom).</summary>
     public static string PrefixFor(Part part) =>
-        All().FirstOrDefault(e => e.Part.PartNo == part.PartNo)?.TagPrefix ?? "U";
+        part.TagPrefix is { Length: > 0 } t ? t : All().FirstOrDefault(e => e.Part.PartNo == part.PartNo)?.TagPrefix ?? "U";
 
     static Part Relay() => new()
     {

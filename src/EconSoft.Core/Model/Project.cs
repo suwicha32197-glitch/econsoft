@@ -120,6 +120,57 @@ public sealed class Project
         return $"{prefix}{n}";
     }
 
+    /// <summary>
+    /// Replaces a part definition (custom part edited by the engineer). Every device using the
+    /// old part number is moved to the new definition; pins that no longer exist drop their wires.
+    /// </summary>
+    public void ReplacePart(string oldPartNo, Part part)
+    {
+        int i = Parts.FindIndex(p => p.PartNo == oldPartNo);
+        if (i < 0) throw new InvalidOperationException($"Part '{oldPartNo}' is not in the project.");
+        if (part.PartNo != oldPartNo && Parts.Any(p => p.PartNo == part.PartNo))
+            throw new InvalidOperationException($"Part '{part.PartNo}' already exists.");
+        Parts[i] = part;
+        foreach (var d in Devices.Where(d => d.Part.PartNo == oldPartNo))
+        {
+            d.Part = part;
+            var pins = part.Pins.Select(p => p.Name).ToHashSet();
+            Wires.RemoveAll(w => (w.From.Owner == d.Tag && !pins.Contains(w.From.Point)) || (w.To.Owner == d.Tag && !pins.Contains(w.To.Point)));
+        }
+        foreach (var s in Sheets) s.WireNumbers.RemoveAll(n => !Wires.Any(w => w.Number == n));
+    }
+
+    /// <summary>Next free cable tag W1, W2 ...</summary>
+    public string NextCableTag(string prefix = "W")
+    {
+        int n = 1;
+        while (Cables.Any(c => c.Tag == $"{prefix}{n}")) n++;
+        return $"{prefix}{n}";
+    }
+
+    /// <summary>Bundles drawn wires into a new cable; each wire records the cable it runs in.</summary>
+    public Cable MakeCable(IReadOnlyList<Wire> wires, string type = "LiY-CY", bool shielded = true, string coreSize = "0.75 mm²", double lengthM = 0)
+    {
+        if (wires.Count == 0) throw new InvalidOperationException("Pick at least one wire for the cable.");
+        var first = wires[0];
+        var cable = new Cable(NextCableTag(), type, wires.Count, shielded, first.From.Owner, first.To.Owner, coreSize, lengthM);
+        Cables.Add(cable);
+        foreach (var w in wires)
+        {
+            int i = Wires.IndexOf(w);
+            if (i >= 0) Wires[i] = w with { Cable = cable.Tag };
+        }
+        return cable;
+    }
+
+    /// <summary>Removes a cable; its wires stay as single wires.</summary>
+    public void RemoveCable(string tag)
+    {
+        Cables.RemoveAll(c => c.Tag == tag);
+        for (int i = 0; i < Wires.Count; i++)
+            if (Wires[i].Cable == tag) Wires[i] = Wires[i] with { Cable = "" };
+    }
+
     /// <summary>Next free numeric wire number (1, 2, 3 ...), ignoring non-numeric numbers.</summary>
     public string NextWireNumber()
     {

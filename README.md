@@ -81,7 +81,13 @@ Set `AVALONIA_TELEMETRY_OPTOUT=1` to stop Avalonia's build telemetry.
   High-level / Cabling sheet) take devices from the Library and wires drawn pin to pin; symbols move with wires
   following and delete with Del. On the Panel Layout, devices and terminal strips move at real size (5 mm steps)
   and Library or DXF parts can be placed on the door or backplate. Generated sample sheets stay generated.
-- Not yet: cable drawing, undo/redo, adding pins to imported DXF parts, editing terminal markings.
+- Cables: Cable tool (C) picks drawn wires, Make cable (Enter) bundles them; the outline and spec label are drawn
+  beside the cores and the cable joins the cable list. Click a wire or cable to edit size, colour, type and length.
+- Undo / Redo (Ctrl+Z, Ctrl+Y) for every editor change, up to 100 steps.
+- Custom components: Library > + New component, or Edit component on a device (pins with L/R side, size, maker,
+  tag prefix, round). Also used to add pins to parts imported from DXF. "My parts" are kept in
+  `%APPDATA%/EconSoft/custom-parts.json` (macOS: `~/.config/EconSoft/`) for every project.
+- Not yet: editing terminal markings by hand, cable routing on generated sheets.
 - Long lists do not yet continue onto a second sheet.
 - Cross-references give the sheet number; grid cell (e.g. /5.C3) comes with the editor.
 - Only the IEC look is drawn; ANSI/JIC and JIS symbol sets come with the symbol library.

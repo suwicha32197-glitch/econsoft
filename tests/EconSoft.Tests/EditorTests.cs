@@ -166,3 +166,81 @@ public class DxfImportTests
         Assert.Equal(200, y, 3);
     }
 }
+
+public class CustomComponentTests
+{
+    [Fact]
+    public void Editing_a_part_updates_devices_and_drops_wires_on_removed_pins()
+    {
+        var p = new Project();
+        var s = p.AddSheet(SheetType.WiringDiagram, "Hand");
+        s.Manual = true;
+        var part = new Part { Brand = "Custom", PartNo = "MY-SENSOR", Description = "Sensor", Width = 30, Height = 50,
+            Pins = [new("+", PinKind.Power), new("-", PinKind.Power), new("OUT", PinKind.DigitalOut)], TagPrefix = "B" };
+        var b1 = p.PlaceDevice(s, part, PartCatalog.PrefixFor(part), new Pt(50, 200));
+        var b2 = p.PlaceDevice(s, part, PartCatalog.PrefixFor(part), new Pt(150, 200));
+        Assert.Equal("B1", b1.Tag);
+        p.DrawWire(s, new Endpoint(b1.Tag, "OUT"), new Endpoint(b2.Tag, "+"));
+        p.DrawWire(s, new Endpoint(b1.Tag, "+"), new Endpoint(b2.Tag, "-"));
+
+        var edited = part.With(width: 32, pins: [new("+", PinKind.Power), new("-", PinKind.Power), new("NO", PinKind.DigitalOut)]);
+        p.ReplacePart("MY-SENSOR", edited);
+
+        Assert.All(p.Devices, d => Assert.Same(edited, d.Part));
+        Assert.Single(p.Wires);
+        Assert.Equal(["2"], s.WireNumbers);
+        Assert.Contains(ManualSheet.Layout(p, s).Pins.Keys, k => k == $"{b1.Tag}:NO");
+    }
+
+    [Fact]
+    public void My_library_keeps_parts_between_projects()
+    {
+        var lib = new EconSoft.Interop.CustomLibrary(Path.Combine(Path.GetTempPath(), $"lib-{Guid.NewGuid():N}", "parts.json"));
+        Assert.Empty(lib.Load());
+        var part = new Part { Brand = "Mitsubishi", PartNo = "FX5U-32MT/ES", Description = "PLC CPU", Width = 150, Height = 90, Depth = 83,
+            Pins = [new("S/S", PinKind.Common, PinSide.Left), new("X0", PinKind.DigitalIn, PinSide.Left)], TagPrefix = "PLC" };
+        lib.Save(part);
+        lib.Save(part.With(description: "PLC CPU 32 I/O"));
+        var loaded = Assert.Single(lib.Load());
+        Assert.Equal("PLC CPU 32 I/O", loaded.Description);
+        Assert.Equal("PLC", loaded.TagPrefix);
+        Assert.Equal(PinSide.Left, loaded.Pins[0].Side);
+        lib.Save(loaded.With(partNo: "FX5U-32MR/ES"), replacesPartNo: "FX5U-32MT/ES");
+        Assert.Equal("FX5U-32MR/ES", Assert.Single(lib.Load()).PartNo);
+    }
+}
+
+public class CableDrawingTests
+{
+    [Fact]
+    public void Wires_bundled_into_a_cable_show_on_the_sheet_and_in_the_cable_list()
+    {
+        var p = new Project();
+        var s = p.AddSheet(SheetType.WiringDiagram, "Hand");
+        s.Manual = true;
+        CatalogEntry E(string no) => PartCatalog.All().First(e => e.Part.PartNo == no);
+        var ps = p.PlaceDevice(s, E("S8VK-G12024").Part, "PS", new Pt(50, 200));
+        var cr = p.PlaceDevice(s, E("RELAY-24VDC-1C").Part, "CR", new Pt(200, 200));
+        var w1 = p.DrawWire(s, new Endpoint(ps.Tag, "+V"), new Endpoint(cr.Tag, "A1"));
+        var w2 = p.DrawWire(s, new Endpoint(ps.Tag, "-V"), new Endpoint(cr.Tag, "A2"));
+
+        var cable = p.MakeCable([w1, w2], "LiY-CY", true, "0.75 mm²", 12);
+        Assert.Equal("W1", cable.Tag);
+        Assert.Equal(2, cable.Cores);
+        Assert.All(p.Wires, w => Assert.Equal("W1", w.Cable));
+        Assert.Contains(ProjectSummaries.CableList(p), c => c.Tag == "W1");
+
+        var d = SheetBuilder.Build(p, s);
+        var label = d.Items.OfType<TextP>().Single(t => t.Key == "cable:W1");
+        Assert.Contains("LiY-CY", label.Value);
+        // The cable label does not sit on a wire run.
+        var (x1, y1, x2, y2) = label.Bounds();
+        Assert.DoesNotContain(d.Items.OfType<LineP>().Where(l => l.Layer == Layers.Wires), l =>
+            Math.Min(l.A.X, l.B.X) < x2 && Math.Max(l.A.X, l.B.X) > x1 && Math.Min(l.A.Y, l.B.Y) < y2 && Math.Max(l.A.Y, l.B.Y) > y1);
+
+        Assert.Same(p.Wires[0], ManualSheet.Layout(p, s).WireAt(ManualSheet.Layout(p, s).Wires[0].Path[1]));
+        p.RemoveCable("W1");
+        Assert.Empty(p.Cables);
+        Assert.All(p.Wires, w => Assert.Equal("", w.Cable));
+    }
+}

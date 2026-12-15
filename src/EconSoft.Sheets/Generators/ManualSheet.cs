@@ -11,6 +11,39 @@ public sealed class ManualLayout
     /// <summary>Connection point per "TAG:PIN", with the direction the wire leaves (-1 left, +1 right).</summary>
     public Dictionary<string, (Pt At, int Dir)> Pins { get; } = [];
 
+    /// <summary>Routed path per drawn wire.</summary>
+    public List<(Wire Wire, List<Pt> Path)> Wires { get; } = [];
+
+    /// <summary>The drawn wire nearest to a point, within a tolerance (mm).</summary>
+    public Wire? WireAt(Pt p, double tol = 1.5)
+    {
+        Wire? best = null;
+        double bestD = tol;
+        foreach (var (w, path) in Wires)
+            for (int i = 1; i < path.Count; i++)
+            {
+                double d = DistToSegment(p, path[i - 1], path[i]);
+                if (d <= bestD) { bestD = d; best = w; }
+            }
+        return best;
+    }
+
+    static double DistToSegment(Pt p, Pt a, Pt b)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y, len2 = dx * dx + dy * dy;
+        double t = len2 == 0 ? 0 : Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / len2, 0, 1);
+        double cx = a.X + t * dx - p.X, cy = a.Y + t * dy - p.Y;
+        return Math.Sqrt(cx * cx + cy * cy);
+    }
+
+    /// <summary>Middle of the longest run of a wire path; cable marks sit here.</summary>
+    public static (Pt Mid, bool Horizontal) LongestRunMid(List<Pt> path)
+    {
+        var (a, b) = Enumerable.Range(1, path.Count - 1).Select(i => (path[i - 1], path[i]))
+            .OrderByDescending(s => Math.Abs(s.Item1.X - s.Item2.X) + Math.Abs(s.Item1.Y - s.Item2.Y)).First();
+        return (new Pt((a.X + b.X) / 2, (a.Y + b.Y) / 2), Math.Abs(a.Y - b.Y) < 0.01);
+    }
+
     public string? SymbolAt(Pt p) =>
         Boxes.LastOrDefault(b => p.X >= b.Value.X1 && p.X <= b.Value.X2 && p.Y >= b.Value.Y1 && p.Y <= b.Value.Y2).Key;
 
@@ -57,6 +90,12 @@ public static class ManualSheet
             for (int i = 0; i < right.Count; i++)
                 layout.Pins[$"{tag}:{right[i].Name}"] = (new Pt(at.X + w + Stub, at.Y - 6 - i * PinPitch), +1);
         }
+        foreach (var number in sheet.WireNumbers)
+        foreach (var w in project.Wires.Where(w => w.Number == number))
+        {
+            if (!layout.Pins.TryGetValue(w.From.ToString(), out var a) || !layout.Pins.TryGetValue(w.To.ToString(), out var b)) continue;
+            layout.Wires.Add((w, Route(a.At, a.Dir, b.At, b.Dir)));
+        }
         return layout;
     }
 
@@ -80,11 +119,8 @@ public static class ManualSheet
             d.Text(dir < 0 ? edge + 1.5 : edge - 1.5, at.Y - 1, name, 2.0, dir < 0 ? HAlign.Left : HAlign.Right);
         }
 
-        foreach (var number in sheet.WireNumbers)
-        foreach (var w in project.Wires.Where(w => w.Number == number))
+        foreach (var (w, path) in layout.Wires)
         {
-            if (!layout.Pins.TryGetValue(w.From.ToString(), out var a) || !layout.Pins.TryGetValue(w.To.ToString(), out var b)) continue;
-            var path = Route(a.At, a.Dir, b.At, b.Dir);
             for (int i = 1; i < path.Count; i++) d.Line(path[i - 1], path[i], Layers.Wires, 0.35);
             // Wire number sits above the longest horizontal run, clear of the line.
             var (p, q) = Enumerable.Range(1, path.Count - 1).Select(i => (path[i - 1], path[i]))
@@ -93,6 +129,63 @@ public static class ManualSheet
             string label = string.IsNullOrEmpty(w.Colour) ? w.Number : $"{w.Number} {w.Colour}";
             d.Text((p.X + q.X) / 2, p.Y + 1.0, label, 2.2, HAlign.Center, key: $"wire:{w.Number}:{w.From}");
         }
+
+        // Cables: an outline around the cores where they run, with the cable tag and spec beside it.
+        foreach (var cable in project.Cables)
+        {
+            var mids = CableMarks(layout.Wires.Where(x => x.Wire.Cable == cable.Tag).Select(x => x.Path).ToList());
+            if (mids.Count == 0) continue;
+            double x1 = mids.Min(m => m.Mid.X), x2 = mids.Max(m => m.Mid.X), y1 = mids.Min(m => m.Mid.Y), y2 = mids.Max(m => m.Mid.Y);
+            bool horizontalRuns = mids.Count(m => m.Horizontal) * 2 >= mids.Count;
+            // Across horizontal wires the outline is tall and narrow; across vertical wires it is wide and flat.
+            double padAlong = 2.5, padAcross = 2;
+            if (horizontalRuns) { x1 -= padAlong; x2 += padAlong; y1 -= padAcross; y2 += padAcross; }
+            else { x1 -= padAcross; x2 += padAcross; y1 -= padAlong; y2 += padAlong; }
+            Oval(d, x1, y1, x2, y2);
+            string spec = string.IsNullOrEmpty(cable.CoreSize) ? $"{cable.Cores}C" : $"{cable.Cores}x{cable.CoreSize.Replace(" mm²", "")}";
+            string text = $"{cable.Tag}  {cable.Type} {spec}{(cable.Shielded ? " shielded" : "")}";
+            // Label goes below the outline (horizontal wires) or to its right (vertical wires): never on a wire run.
+            if (horizontalRuns) d.Text(x1, y1 - 3.6, text, 2.2, HAlign.Left, key: $"cable:{cable.Tag}");
+            else d.Text(x2 + 1.5, (y1 + y2) / 2 - 1, text, 2.2, key: $"cable:{cable.Tag}");
+        }
+    }
+
+    /// <summary>
+    /// Where the cable outline crosses each core: a quarter of the way along the part of the horizontal runs
+    /// the cores share, so it stays clear of the wire numbers written at the middle of each run.
+    /// </summary>
+    static List<(Pt Mid, bool Horizontal)> CableMarks(List<List<Pt>> paths)
+    {
+        if (paths.Count == 0) return [];
+        var runs = paths.Select(path => Enumerable.Range(1, path.Count - 1).Select(i => (A: path[i - 1], B: path[i]))
+            .Where(sg => Math.Abs(sg.A.Y - sg.B.Y) < 0.01)
+            .OrderByDescending(sg => Math.Abs(sg.A.X - sg.B.X)).Select(sg => ((double X1, double X2, double Y)?)(Math.Min(sg.A.X, sg.B.X), Math.Max(sg.A.X, sg.B.X), sg.A.Y))
+            .FirstOrDefault()).ToList();
+        if (runs.Any(r => r is null)) return paths.Select(ManualLayout.LongestRunMid).ToList();
+        double lo = runs.Max(r => r!.Value.X1), hi = runs.Min(r => r!.Value.X2);
+        if (hi - lo >= 6)
+        {
+            double x = lo + (hi - lo) * 0.25;
+            return runs.Select(r => (new Pt(x, r!.Value.Y), true)).ToList();
+        }
+        return runs.Select(r => (new Pt(r!.Value.X1 + (r.Value.X2 - r.Value.X1) * 0.25, r.Value.Y), true)).ToList();
+    }
+
+    /// <summary>Rounded outline (stadium) drawn with lines so it exports cleanly to DXF.</summary>
+    static void Oval(SheetDrawing d, double x1, double y1, double x2, double y2)
+    {
+        double w = x2 - x1, h = y2 - y1, r = Math.Min(w, h) / 2;
+        var pts = new List<Pt>();
+        void Arc(double cx, double cy, double a0)
+        {
+            for (int i = 0; i <= 8; i++)
+            {
+                double a = (a0 + i * 90.0 / 8) * Math.PI / 180;
+                pts.Add(new Pt(cx + r * Math.Cos(a), cy + r * Math.Sin(a)));
+            }
+        }
+        Arc(x2 - r, y2 - r, 0); Arc(x1 + r, y2 - r, 90); Arc(x1 + r, y1 + r, 180); Arc(x2 - r, y1 + r, 270);
+        for (int i = 0; i < pts.Count; i++) d.Line(pts[i], pts[(i + 1) % pts.Count], Layers.Symbols, 0.25);
     }
 
     /// <summary>Orthogonal route between two pins, leaving each pin in its own direction.</summary>

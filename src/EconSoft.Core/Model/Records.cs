@@ -24,6 +24,17 @@ public sealed class Part
     public List<PinDef> Pins { get; init; } = [];
     /// <summary>Outline imported from a DXF drawing (lines in part mm, origin bottom-left). Empty = plain rectangle.</summary>
     public List<OutlineSeg> Outline { get; init; } = [];
+    /// <summary>Tag prefix for new devices of this part (PS -> PS1). Empty = library default.</summary>
+    public string TagPrefix { get; init; } = "";
+
+    /// <summary>Copy with new values; used when the engineer edits a custom or imported part.</summary>
+    public Part With(string? brand = null, string? partNo = null, string? description = null, double? width = null,
+        double? height = null, double? depth = null, bool? round = null, List<PinDef>? pins = null, string? tagPrefix = null, string? unit = null) => new()
+    {
+        Brand = brand ?? Brand, PartNo = partNo ?? PartNo, Description = description ?? Description,
+        Width = width ?? Width, Height = height ?? Height, Depth = depth ?? Depth, Round = round ?? Round,
+        Pins = pins ?? Pins.ToList(), Outline = Outline, TagPrefix = tagPrefix ?? TagPrefix, Unit = unit ?? Unit,
+    };
 }
 
 /// <summary>One straight segment of an imported part outline, in mm relative to the part's bottom-left corner.</summary>

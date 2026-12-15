@@ -21,12 +21,16 @@ public static class ProjectFile
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static void Save(Project project, string path) =>
-        File.WriteAllText(path, JsonSerializer.Serialize(ToDto(project), Options));
+    public static void Save(Project project, string path) => File.WriteAllText(path, ToJson(project));
 
-    public static Project Open(string path)
+    public static Project Open(string path) => FromJson(File.ReadAllText(path));
+
+    /// <summary>The whole project as text; also used for undo snapshots.</summary>
+    public static string ToJson(Project project) => JsonSerializer.Serialize(ToDto(project), Options);
+
+    public static Project FromJson(string json)
     {
-        var dto = JsonSerializer.Deserialize<ProjectDto>(File.ReadAllText(path), Options)
+        var dto = JsonSerializer.Deserialize<ProjectDto>(json, Options)
                   ?? throw new InvalidDataException("Empty project file.");
         if (dto.Format > FormatVersion)
             throw new InvalidDataException($"This file was saved by a newer EconSoft (format {dto.Format}).");
